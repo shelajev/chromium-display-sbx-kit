@@ -6,5 +6,9 @@
 # idempotent, and an entry the user changed is left alone. Safe to run by hand.
 set -eu
 PREFIX=@PREFIX@
+automation=$("$PREFIX/bin/sbx-automation")
+if [ "$automation" = off ]; then
+  exit 0
+fi
 LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   exec "$PREFIX/node/bin/node" "$PREFIX/libexec/register.mjs" "$PREFIX/bin/sbx-browser-mcp" "$@"

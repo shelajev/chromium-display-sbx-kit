@@ -8,6 +8,10 @@
 # may reach stdout.
 set -eu
 PREFIX=@PREFIX@
+automation=$("$PREFIX/bin/sbx-automation")
+if [ "$automation" = off ]; then
+  echo "Chrome DevTools MCP is disabled (automation=off)" >&2; exit 1
+fi
 port="${CHROME_REMOTE_DEBUGGING_PORT:-9222}"
 case "$port" in
   ''|*[!0-9]*|0*) valid_port=0 ;;

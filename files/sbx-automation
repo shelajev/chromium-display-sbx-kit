@@ -1,0 +1,23 @@
+#!/bin/sh
+# Install records the sandbox's choice. Launchers read it on every boot.
+set -eu
+dir="$HOME/.config/sbx-chromium"
+file="$dir/automation"
+case "$#" in
+  0) mode=agent
+     if [ -e "$file" ]; then mode=$(cat "$file"); fi ;;
+  1) mode=${1#automation=} ;;
+  *) exit 2 ;;
+esac
+case "$mode" in
+  off|agent|advanced) ;;
+  *) echo "Invalid Chromium automation mode (expected off, agent or advanced)" >&2; exit 2 ;;
+esac
+if [ "$#" = 0 ]; then
+  printf '%s\n' "$mode"
+else
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/automation.XXXXXX")
+  printf '%s\n' "$mode" > "$tmp"
+  mv -f "$tmp" "$file"
+fi

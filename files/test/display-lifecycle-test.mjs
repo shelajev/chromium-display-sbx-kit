@@ -22,7 +22,7 @@ fs.mkdirSync(`${dir}/system`);
 fs.writeFileSync(`${prefix}/libexec/proxy-trust.mjs`, fs.readFileSync(`${installed ? process.env.PREFIX+'/libexec' : source}/proxy-trust.mjs`, 'utf8')
   .replace("'/usr/local/share/ca-certificates/proxy-ca.crt'", JSON.stringify(systemCa))
   .replace("'/etc/ssl/certs/ca-certificates.crt'", JSON.stringify(systemBundle)));
-for (const f of ['sbx-chrome', 'sbx-chromium', 'sbx-browser-mcp']) fs.writeFileSync(`${prefix}/bin/${f}`, fs.readFileSync(`${installed ? process.env.PREFIX+'/bin' : source}/${f}`, 'utf8').replaceAll(installed ? process.env.PREFIX : '@PREFIX@', prefix), {mode: 0o755});
+for (const f of ['sbx-automation', 'sbx-chrome', 'sbx-chromium', 'sbx-browser-mcp']) fs.writeFileSync(`${prefix}/bin/${f}`, fs.readFileSync(`${installed ? process.env.PREFIX+'/bin' : source}/${f}`, 'utf8').replaceAll(installed ? process.env.PREFIX : '@PREFIX@', prefix), {mode: 0o755});
 fs.symlinkSync(process.execPath, `${prefix}/node/bin/node`);
 // Fake browser only for safe failure paths and one-shot argument verification.
 fs.writeFileSync(`${prefix}/chromium/chromium`, '#!/bin/sh\nprintf "proxy-env=[%s]\\n" "${HTTP_PROXY:+H}${http_proxy:+h}${HTTPS_PROXY:+S}${https_proxy:+s}${ALL_PROXY:+A}${all_proxy:+a}"\nprintf "no-proxy=[%s]\\nNO-PROXY=[%s]\\n" "${no_proxy-unset}" "${NO_PROXY-unset}"\nprintf "%s\\n" "$@"\nexit 1\n', {mode: 0o755});

@@ -197,7 +197,7 @@ COPY --from=chromium $PREFIX $PREFIX
 COPY --from=mcp $PREFIX $PREFIX
 COPY --from=bridge /bridge/target/release/chrome-bridge $PREFIX/libexec/chrome-bridge
 COPY --from=bridge /notices/ $PREFIX/share/doc/bridge/
-COPY --chmod=0755 files/sbx-display-mode $PREFIX/bin/
+COPY --chmod=0755 files/sbx-automation $PREFIX/bin/
 COPY --chmod=0755 files/sbx-chromium files/sbx-chrome files/sbx-browser-mcp files/sbx-browser-register $PREFIX/bin/
 COPY files/register.mjs files/display.sh files/wayland-probe.mjs files/lifecycle.mjs files/proxy-trust.mjs $PREFIX/libexec/
 COPY files/test /tmp/test

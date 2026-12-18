@@ -1,19 +1,19 @@
-## Browser (Chromium + chrome-devtools MCP)
+## Chromium
 
-Run `sbx-chrome display-status` to check for the optional detachable display. If the command reports that the feature is disabled, use the regular display instructions below. In detachable mode, `hidden` means Chromium is running off screen and `attached` means the bridge is connected to SBX Display. Check `sbx-chrome diag` for browser health.
+First run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
 
-In detachable mode, run `sbx-chrome show` when the user asks to see the browser or when a task needs human input. Tell the user what needs attention and pause. On an explicit background handoff, run `sbx-chrome hide` and continue authorized work. Dismissing the window leaves the session running and grants no additional consent. Never restart Chromium to change window visibility.
+- `off` leaves browsing to the person. Do not register MCP, launch debugging, drive the browser or inspect its profile. Work from text or an export the person supplies. Stop here and skip the browser tool instructions below.
+- `agent` shares a regular Chromium window when Display is enabled. Without Display, MCP starts Chromium headless on demand.
+- `advanced` starts with the window hidden. Use `sbx-chrome display-status` to check for `hidden` or `attached`. Run `sbx-chrome show` when asked or when human input is needed. Explain what needs attention and pause. On an explicit background handoff, run `sbx-chrome hide` and continue authorized work. The outer close button leaves the browser running and grants no additional consent. Never restart Chromium to change visibility.
+
+### Browser tools for agent and advanced
 
 This sandbox has Chromium and the `chrome-devtools` MCP server. Use the MCP
 tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`,
 `list_network_requests`, `list_console_messages`, …) to drive the browser.
 
 There is **one shared browser** per sandbox, with DevTools on
-`127.0.0.1:9222`. When the sandbox was started with `sbx run --display`, it is
-a real window on the user's desktop: the user sees what you do and can click
-in the same window, so do not assume the page is where you left it — take a
-fresh snapshot before acting. Without a display the same browser runs
-headless.
+`127.0.0.1:9222`. The person can change tabs while you work. Take a fresh snapshot after a handoff.
 
 - The MCP server starts the browser if it is not running. If a tool reports
   it cannot connect (for example after the user closed the window), run

@@ -16,12 +16,10 @@
 # chrome-devtools server covers navigation, input, snapshots, screenshots,
 # network and console, and now WebMCP — against the one window you can see.
 schemaVersion: "3"
-displayName: Chromium + DevTools MCP (display)
+displayName: Chromium with optional DevTools MCP
 description: >-
-  Chromium with the chrome-devtools MCP server (WebMCP tools enabled),
-  registered with whichever agent is installed. With `sbx run --display` the
-  browser window appears on your desktop and you and the agent drive the same
-  one; without a display it runs headless. Layer it onto any agent workload.
+  Run Chromium alone (automation=off), share it with an agent via DevTools MCP
+  (agent, the default), or add an experimental detachable window (advanced).
 sourceUrl: https://github.com/shelajev/chromium-display-sbx-kit
 
 # Everything that ships in the overlay: the kit's own scripts (Apache-2.0),
@@ -50,12 +48,12 @@ kind: mixin
 version: "${{ kit.args.kitVersion }}"
 
 args:
-  detachableDisplay:
-    default: "false"
-    pattern: "^(true|false)$"
-    description: Keep Chromium running when the SBX window closes
+  automation:
+    default: "agent"
+    pattern: "^(off|agent|advanced)$"
+    description: "off: browser only, agent: DevTools MCP, advanced: MCP and detachable display"
   kitVersion:
-    default: "2.0.0"
+    default: "2.2.0"
     pattern: '^[0-9]+(\.[0-9A-Za-z-]+)*$'
     description: This kit's own release version (set from the git tag in CI)
     # A build-phase arg is what the frontend expands into the published
@@ -131,9 +129,9 @@ capabilities:
       # registration goes to each agent's user-level config instead of the
       # workspace.
       install:
-        - command: ["/opt/sbx-chromium/bin/sbx-display-mode", "detachable=${{ kit.args.detachableDisplay }}"]
+        - command: ["/opt/sbx-chromium/bin/sbx-automation", "automation=${{ kit.args.automation }}"]
           user: agent
-          description: Select the Chromium display mode
+          description: Select Chromium automation mode
         - command: ["/opt/sbx-chromium/bin/sbx-browser-register"]
           user: agent
           description: Register the chrome-devtools MCP server with each installed agent

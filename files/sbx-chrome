@@ -1,13 +1,16 @@
 #!/bin/sh
 set -eu
 PREFIX=@PREFIX@
+automation=$("$PREFIX/bin/sbx-automation")
 export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SBX_CHROME_AUTOMATION="$automation"
+if [ "${1:-}" = automation ]; then echo "$automation"; exit 0; fi
 bridge="$PREFIX/libexec/chrome-bridge"
 case "${1:-}" in
   show|hide|display-status) control=true ;;
   *) control=false ;;
 esac
-if [ -f "$HOME/.config/sbx-chromium/detachable" ]; then
+if [ "$automation" = advanced ]; then
   export XDG_RUNTIME_DIR="$HOME/.local/state/sbx-chromium/display"
   mkdir -p -m 700 "$XDG_RUNTIME_DIR"
   export XKB_CONFIG_ROOT="$PREFIX/share/X11/xkb"
@@ -40,6 +43,6 @@ if [ -f "$HOME/.config/sbx-chromium/detachable" ]; then
       ;;
   esac
 elif "$control"; then
-  echo "Create the sandbox with --display --kit-arg detachableDisplay=true" >&2; exit 1
+  echo "Create the sandbox with --display --kit-arg automation=advanced" >&2; exit 1
 fi
 exec "$PREFIX/node/bin/node" "$PREFIX/libexec/lifecycle.mjs" "$@"

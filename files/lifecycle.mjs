@@ -9,12 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { discover } from './wayland-probe.mjs';
 import { plan as proxyPlan, describe as describeProxy, launchRecord, routeSeal, routeMatches, ProxyError, isFsError } from './proxy-trust.mjs';
 const prefix = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const portText = process.env.CHROME_REMOTE_DEBUGGING_PORT || '9222';
-if (!/^[1-9][0-9]{0,4}$/.test(portText) || Number(portText) > 65535) {
+const automation = process.env.SBX_CHROME_AUTOMATION || 'agent';
+const browserOnly = automation === 'off';
+const portText = browserOnly ? null : process.env.CHROME_REMOTE_DEBUGGING_PORT || '9222';
+if (!browserOnly && (!/^[1-9][0-9]{0,4}$/.test(portText) || Number(portText) > 65535)) {
   console.error('invalid CHROME_REMOTE_DEBUGGING_PORT: expected decimal 1..65535 without leading zeros');
   process.exit(1);
 }
-const port = Number(portText);
+const port = browserOnly ? null : Number(portText);
+const launchFlags = browserOnly ? ['--sbx-browser-only'] :
+  ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`];
 const profile = path.resolve(process.env.CHROME_USER_DATA_DIR || `${process.env.HOME}/.config/sbx-chromium/profile`);
 const state = path.resolve(process.env.XDG_STATE_HOME || `${process.env.HOME}/.local/state`, 'sbx-chromium');
 const endpoint = `http://127.0.0.1:${port}`;
@@ -31,7 +35,7 @@ function matchesProfile(a, pid) {
 function browserPids() {
   return fs.readdirSync('/proc').filter(x => /^\d+$/.test(x)).map(Number).filter(pid => {
     const a = args(pid);
-    if (!chromium(a) || !matchesProfile(a, pid) || !a.includes(`--remote-debugging-port=${port}`)) return false;
+    if (!chromium(a) || !matchesProfile(a, pid) || !a.includes(launchFlags.at(-1))) return false;
     try {
       const actual = fs.statSync(`/proc/${pid}/exe`), expected = fs.statSync(`${prefix}/chromium/chromium`);
       return actual.dev === expected.dev && actual.ino === expected.ino;
@@ -101,7 +105,8 @@ async function occupied() {
 async function lock() {
   fs.mkdirSync(state, {recursive: true, mode: 0o700});
   fs.mkdirSync(profile, {recursive: true, mode: 0o700});
-  const names = [`profile:${canonical(profile)}`, `port:127.0.0.1:${port}`].sort();
+  const names = [`profile:${canonical(profile)}`];
+  if (!browserOnly) names.unshift(`port:127.0.0.1:${port}`);
   const acquired = [];
   const deadline = Date.now() + (Number(process.env.SBX_CHROME_START_TIMEOUT || 30) + 25) * 1000;
   try {
@@ -236,11 +241,15 @@ async function start(url) {
   let pids = browserPids();
   if (pids.length > 1) throw new Error('multiple managed browser processes; leaving sessions intact for inspection');
   if (pids.length) {
-    if (!await probe()) throw new Error('managed browser exists but CDP is unhealthy; leaving session intact');
+    if (!browserOnly && !await probe()) throw new Error('managed browser exists but CDP is unhealthy; leaving session intact');
     assertReusable(caller, pids[0]);
+    if (browserOnly) {
+      if (url) throw new Error('Open the URL in the browser window (automation=off)');
+      return;
+    }
     await openUrl(url); return;
   }
-  if (await occupied()) throw new Error(`CDP port ${port} is occupied by another session; leaving it intact`);
+  if (!browserOnly && await occupied()) throw new Error(`CDP port ${port} is occupied by another session; leaving it intact`);
   fs.mkdirSync(profile, {recursive: true, mode: 0o700});
   recoverProfile();
   // Ask the same sourced detector used by the plain Chromium launcher.
@@ -248,17 +257,19 @@ async function start(url) {
   if (display.status !== 0) throw new Error(display.stderr.trim() || 'display selection failed');
   const [mode, displaySocket] = display.stdout.trimEnd().split('\n');
   const fd = fs.openSync(`${state}/chrome.log`, 'w', 0o600);
-  const child = spawn(`${prefix}/bin/sbx-chromium`, [`--user-data-dir=${profile}`, '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, url || 'about:blank'], {env: {...process.env, ...(mode === 'headless' ? {SBX_CHROME_HEADLESS: '1'} : mode === 'wayland' ? {SBX_WAYLAND_SOCKET: displaySocket} : {})}, detached: true, stdio: ['ignore', fd, fd]});
+  const child = spawn(`${prefix}/bin/sbx-chromium`, [`--user-data-dir=${profile}`, ...launchFlags, url || 'about:blank'], {env: {...process.env, ...(mode === 'headless' ? {SBX_CHROME_HEADLESS: '1'} : mode === 'wayland' ? {SBX_WAYLAND_SOCKET: displaySocket} : {})}, detached: true, stdio: ['ignore', fd, fd]});
   fs.closeSync(fd); child.unref();
   let exited = false; child.on('exit', () => { exited = true; }); child.on('error', () => { exited = true; });
   const deadline = Date.now() + Number(process.env.SBX_CHROME_START_TIMEOUT || 30) * 1000;
   while (Date.now() < deadline) {
     pids = browserPids();
-    if (pids.length === 1 && await probe()) {
+    if (pids.length === 1 && (browserOnly
+        ? pids[0] === child.pid && fs.existsSync(`${profile}/SingletonSocket`)
+        : await probe())) {
       fs.writeFileSync(`${state}/session.json`, JSON.stringify({mode, displaySocket: displaySocket || null, port, pid: pids[0], proxy}), {mode: 0o600});
-      console.error(`sbx-chrome: Chromium (${mode}) ready at ${endpoint}`); return;
+      console.error(`sbx-chrome: Chromium (${mode}) ready${browserOnly ? ' (automation off)' : ` at ${endpoint}`}`); return;
     }
-    if (exited && !pids.length) throw new Error(`Chromium exited before CDP readiness; inspect local ${state}/chrome.log (may contain browsing data)`);
+    if (exited && !pids.length) throw new Error(`Chromium exited before ${browserOnly ? 'browser' : 'CDP'} readiness; inspect local ${state}/chrome.log (may contain browsing data)`);
     await delay(250);
   }
   throw new Error('Chromium readiness timed out; session left intact for inspection');
@@ -266,12 +277,16 @@ async function start(url) {
 async function stop() {
   const pids = browserPids();
   if (!pids.length) {
-    if (await occupied()) throw new Error('CDP port belongs to another session; leaving it intact');
+    if (!browserOnly && await occupied()) throw new Error('CDP port belongs to another session; leaving it intact');
     return;
   }
-  const pid = assertOwner();
-  const version = await probe();
-  if (version) {
+  if (browserOnly && (pids.length !== 1 || recordedSession(pids[0]).status !== 'ok'))
+    throw new Error('Unconfirmed browser ownership; leaving session intact');
+  const pid = browserOnly ? pids[0] : assertOwner();
+  const version = browserOnly ? null : await probe();
+  if (browserOnly) {
+    if (browserPids().includes(pid)) process.kill(pid, 'SIGTERM');
+  } else if (version) {
     // SIGTERM can exit before Chromium flushes recently written cookies.
     // Browser.close follows Chromium's normal profile shutdown sequence.
     await new Promise((resolve, reject) => {
@@ -295,7 +310,7 @@ async function stop() {
   throw new Error('browser did not stop gracefully; no forced kill attempted');
 }
 async function diag() {
-  const pids = browserPids(); const version = await probe();
+  const pids = browserPids(); const version = browserOnly ? null : await probe();
   const record = pids.length ? recordedSession(pids[0]) : {status: 'absent'};
   const session = record.status === 'ok' ? record.session : {};
   let singleton = 'absent'; try { fs.lstatSync(`${profile}/SingletonLock`); singleton = 'present'; } catch {}
@@ -315,15 +330,18 @@ async function diag() {
     : {mode: 'unknown', matchesCallerRoute: 'unknown',
        source: record.status === 'unreadable' ? `launch record unreadable (${record.code})`
          : record.status === 'malformed' ? 'launch record malformed' : 'not recorded for this browser process'};
-  console.log(JSON.stringify({running: !!pids.length, pids, mode: pids.length ? session.mode || 'unknown' : 'stopped', displaySocket: pids.length ? session.displaySocket : null, port, cdpHealthy: !!version && !!pids.length, targetCount: version && ownedListener() ? (await json('/json/list'))?.length ?? null : null, profile, singleton, proxyRunningBrowser, proxyCallerEnvironment: describeProxy(process.env), displayCandidates: displays.results.map(({path, kind, globals}) => ({path, kind, globals}))}, null, 2));
+  console.log(JSON.stringify({automation, running: !!pids.length, pids, mode: pids.length ? session.mode || 'unknown' : 'stopped', displaySocket: pids.length ? session.displaySocket : null, port, cdpHealthy: browserOnly ? null : !!version && !!pids.length, targetCount: version && ownedListener() ? (await json('/json/list'))?.length ?? null : null, profile, singleton, proxyRunningBrowser, proxyCallerEnvironment: describeProxy(process.env), displayCandidates: displays.results.map(({path, kind, globals}) => ({path, kind, globals}))}, null, 2));
 }
 const [command = 'start', ...rest] = process.argv.slice(2);
 try {
-  if (['--help', '-h'].includes(command)) console.log('sbx-chrome [start [URL] | URL | stop | restart [URL] | status | diag]');
+  if (['--help', '-h'].includes(command)) console.log('sbx-chrome [start [URL] | URL | stop | restart [URL] | status | diag | automation | display-status | show | hide]');
   else {
     const release = await lock();
     try {
-      if (command === 'status') {
+      if (command === 'status' && browserOnly) {
+        if (!browserPids().length) throw new Error('Chromium is stopped');
+        console.log(JSON.stringify({automation, running: true}));
+      } else if (command === 'status') {
         const v = await probe();
         if (!v) throw new Error('not running with healthy managed CDP listener');
         console.log(JSON.stringify(v));

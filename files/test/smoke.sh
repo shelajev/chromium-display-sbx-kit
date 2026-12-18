@@ -124,3 +124,35 @@ printf "[mcp_servers.'chrome-devtools']\ncommand = \"custom\"\n" > "$HOME/.codex
 cp "$HOME/.codex/config.toml" before.toml
 PATH="$PWD/fakebin:$PATH" sbx-browser-register
 cmp before.toml "$HOME/.codex/config.toml"
+
+# Exercise creation and boot hooks with a fresh agent home.
+(
+  export HOME=$(mktemp -d)
+  unset CODEX_HOME XDG_CONFIG_HOME XDG_STATE_HOME
+  mkdir -p "$HOME/.codex"
+  export PATH="$PWD/fakebin:$PATH"
+  test "$(sbx-chrome automation)" = agent
+  if "$PREFIX/bin/sbx-automation" invalid; then exit 1; fi
+  "$PREFIX/bin/sbx-automation" automation=off
+  sbx-browser-register
+  sbx-browser-register --quiet
+  test ! -e "$HOME/.codex/config.toml"
+  if sbx-browser-mcp </dev/null; then exit 1; fi
+  if sbx-chrome show; then exit 1; fi
+  sbx-chrome start
+  sbx-chrome status
+  sbx-chrome diag | "$PREFIX/node/bin/node" -e '
+    const fs = require("node:fs");
+    const d = JSON.parse(fs.readFileSync(0));
+    if (d.automation !== "off" || d.port !== null || !d.running || d.pids.length !== 1) process.exit(1);
+    const argv = fs.readFileSync("/proc/" + d.pids[0] + "/cmdline", "utf8");
+    if (/--remote-debugging|WebMCP/.test(argv)) process.exit(1);'
+  sbx-chrome stop
+  "$PREFIX/bin/sbx-automation" automation=advanced
+  test "$(sbx-chrome automation)" = advanced
+  sbx-browser-register
+  grep -q 'chrome-devtools' "$HOME/.codex/config.toml"
+  "$PREFIX/bin/sbx-automation" automation=agent
+  test "$(sbx-chrome automation)" = agent
+  if sbx-chrome hide; then exit 1; fi
+)

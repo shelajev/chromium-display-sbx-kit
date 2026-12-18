@@ -7,6 +7,7 @@
 # debuggable browser on top of it.
 set -eu
 PREFIX=@PREFIX@
+automation=$("$PREFIX/bin/sbx-automation")
 . "$PREFIX/libexec/display.sh"
 # One-shot requests bypass display discovery, including strict overrides.
 for arg in "$@"; do
@@ -64,10 +65,11 @@ esac
 # Chromium honours only the last --enable-features, so a caller's list is
 # merged with ours instead of silently dropping WebMCP.
 features=WebMCP
+if [ "$automation" = off ]; then features=; fi
 headless=0
 for arg in "$@"; do
   case "$arg" in
-    --enable-features=*) features="$features,${arg#--enable-features=}" ;;
+    --enable-features=*) features="${features:+$features,}${arg#--enable-features=}" ;;
     --headless|--headless=*) headless=1 ;;
   esac
 done
@@ -97,5 +99,5 @@ exec "$PREFIX/chromium/chromium" \
   --no-first-run \
   --no-default-browser-check \
   --password-store=basic \
-  --enable-features="$features" \
+  ${features:+"--enable-features=$features"} \
   "$@"
