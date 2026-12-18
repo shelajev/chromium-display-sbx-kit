@@ -81,10 +81,6 @@ impl XdgShellHandler for App {
     }
 }
 
-impl SelectionHandler for App {
-    type SelectionUserData = ();
-}
-
 impl DataDeviceHandler for App {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
@@ -127,7 +123,14 @@ impl SeatHandler for App {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        use wayland_server::Resource;
+        smithay::wayland::selection::data_device::set_data_device_focus(
+            &self.dh,
+            seat,
+            focused.and_then(|s| s.client()),
+        );
+    }
     fn cursor_image(
         &mut self,
         _seat: &Seat<Self>,
@@ -137,6 +140,7 @@ impl SeatHandler for App {
 }
 
 struct App {
+    dh: wayland_server::DisplayHandle,
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
     shm_state: ShmState,
@@ -229,6 +233,7 @@ use wayland_protocols::xdg::shell::client::{
 impl OutputHandler for App {}
 smithay::delegate_output!(App);
 struct Host {
+    clipboard: Option<clipboard::Clipboard>,
     preferred: Option<u32>,
     _fractional: Option<fs::WpFractionalScaleV1>,
     _conn: Connection,
@@ -285,6 +290,7 @@ impl Host {
                 shm,
                 _role: role,
                 _shell: shell,
+                clipboard: clipboard::Clipboard::bind(&globals, &seat, h),
                 _seat: seat,
                 keyboard: None,
                 pointer: None,
@@ -317,6 +323,7 @@ macro_rules! handler { ($obj:ty,$evt:ty,|$a:ident,$o:ident,$e:ident,$q:ident| $b
  fn event($a:&mut App,$o:&$obj,$e:$evt,_:&(),_:&Connection,$q:&QueueHandle<App>) $body
  }
 }; }
+mod clipboard;
 delegate_noop!(App: ignore fsm::WpFractionalScaleManagerV1);
 handler!(fs::WpFractionalScaleV1, fs::Event, |a, _o, e, _q| {
     if let fs::Event::PreferredScale { scale } = e {
@@ -418,6 +425,7 @@ handler!(seat::WlSeat, seat::Event, |a, o, e, q| {
 });
 impl App {
     fn focus(&mut self, active: bool) {
+        self.clipboard_focus(active);
         let k = self.seat.get_keyboard().unwrap();
         if !active {
             for key in k.pressed_keys() {
@@ -545,8 +553,13 @@ handler!(kb::WlKeyboard, kb::Event, |a, o, e, _q| {
         kb::Event::Enter { .. } => a.focus(true),
         kb::Event::Leave { .. } => a.focus(false),
         kb::Event::Key {
-            key, state, time, ..
+            key,
+            state,
+            time,
+            serial,
+            ..
         } => {
+            a.clipboard_input(serial);
             let k = a.seat.get_keyboard().unwrap();
             let state = if state == wayland_client::WEnum::Value(kb::KeyState::Pressed) {
                 KeyState::Pressed
@@ -585,8 +598,10 @@ handler!(ptr::WlPointer, ptr::Event, |a, o, e, _q| {
             button,
             state,
             time,
+            serial,
             ..
         } => {
+            a.clipboard_input(serial);
             let state = if state == wayland_client::WEnum::Value(ptr::ButtonState::Pressed) {
                 ButtonState::Pressed
             } else {
@@ -653,6 +668,7 @@ fn main() -> ResultAny<()> {
     seat.add_keyboard(Default::default(), REPEAT_DELAY_MS, REPEAT_RATE_HZ)?;
     seat.add_pointer();
     let mut a = App {
+        dh: dh.clone(),
         seat,
         seat_state: seats,
         compositor_state: CompositorState::new::<App>(&dh),

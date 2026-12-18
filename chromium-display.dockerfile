@@ -40,9 +40,10 @@ if [ -s /run/secrets/proxy-ca ]; then ca=/run/secrets/proxy-ca; fi
 export CARGO_HTTP_CAINFO="$ca"
 sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/*.sources
 apt-get -o Acquire::https::CAInfo="$ca" update
-apt-get -o Acquire::https::CAInfo="$ca" install -y --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+apt-get -o Acquire::https::CAInfo="$ca" install -y --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config python3 xkb-data
 cargo test --locked
 cargo build --locked --release
+timeout 20 python3 tests/clipboard.py target/release/chrome-bridge
 mkdir /notices
 cp SMITHAY-LICENSE.txt /notices/
 for crate in "$CARGO_HOME"/registry/src/*/*; do
