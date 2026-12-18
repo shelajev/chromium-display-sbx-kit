@@ -10,6 +10,8 @@ cp -L /bin/sh "$root/bin/sh"
 cp -L "$PREFIX/node/bin/node" "$root$PREFIX/node/bin/node"
 cp "$PREFIX/libexec/display.sh" "$PREFIX/libexec/wayland-probe.mjs" "$PREFIX/libexec/proxy-trust.mjs" "$root$PREFIX/libexec/"
 cp "$PREFIX/bin/sbx-chromium" "$root$PREFIX/bin-sbx-chromium"
+mkdir -p "$root$PREFIX/bin"
+cp "$PREFIX/bin/sbx-automation" "$root$PREFIX/bin/"
 for lib in libstdc++.so.6 libgcc_s.so.1; do cp -L "$PREFIX/lib/$lib" "$root$PREFIX/lib/"; done
 # Include loader and every non-C++ direct system dependency, but never a
 # system libstdc++/libgcc path. No host files/profiles are mounted into this root.
