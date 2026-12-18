@@ -1,66 +1,58 @@
-# Chromium + DevTools MCP — Sandbox Kit
+# Run Chromium in Docker Sandboxes
 
-A Docker Sandboxes **mixin** kit that gives any agent a real browser:
+You can use Chromium on your own, share a browser with your agent or let the agent keep working after you close the window. Choose a mode when you create the sandbox.
 
-- **Chromium 156** (Debian's build, amd64 + arm64) with its own libraries and
-  fonts, so it runs on bases that have neither.
-- The **`chrome-devtools` MCP server**, attached to that browser, with the
-  **WebMCP** tools on: pages that expose tools through WebMCP
-  (`document.modelContext` in Chromium 156) can be listed (`list_webmcp_tools`) and called (`execute_webmcp_tool`).
-- Automatic MCP registration for whichever agent is installed — Claude Code,
-  Codex, Gemini CLI, Cursor, OpenCode — in that agent's user config.
+| Kit argument | What you get |
+|---|---|
+| `--kit-arg automation=off` | A browser for you. The kit gives the agent no browser tools. |
+| `--kit-arg automation=agent` | A shared browser. The agent can use Chrome DevTools MCP to read and interact with the tabs you see. This is the default. |
+| `--kit-arg automation=advanced` | The same agent tools with an experimental detachable window. Chromium starts out of sight. You can bring it back when you need it. |
 
-With `sbx run --display` the browser is a window on your desktop, and you and
-the agent drive the same one. Without a display it runs headless.
+## Start a browser with Codex
 
-## Quick start
-
-`--display` is still behind feature flags:
-
-```bash
-sbx settings set platform.allowExperimentalFeatures true
-sbx settings set feature.sandbox-display true
-```
-
-Compose the kit onto an agent workload:
-
-```bash
-sbx run docker.io/docker/sbx-kit-claude:2.1.278 --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.1 \
-  --name claude-browser .
-```
-
-Or with Codex:
-
-```bash
-sbx run docker.io/docker/sbx-kit-codex:0.166.0 --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.1 \
-  --name codex-browser .
-```
-
-Reattach with `sbx run --name claude-browser`.
-
-## Close the window while your agent works
-
-With several agents running I'd quite like to get the browsers off my desktop. I still want to open one when an agent needs me to sign in.
-
-On macOS you can try the experimental detachable display in a new sandbox. You need Docker Sandboxes with Display support and a configured Codex agent.
+You'll need [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) with Display support and access to Codex. This example starts a shared browser with its own profile. For a browser you use on your own, change `agent` to `off`. The advanced example has its own command below. The mode is set at creation. Use a fresh name for each sandbox and substitute that name in later commands.
 
 ```sh
-sbx run codex --name browser-lab --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.1 \
-  --kit-arg detachableDisplay=true
+sbx create codex --name browser --display \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.1 \
+  --kit-arg automation=agent
+
+sbx run --name browser
 ```
 
-Chromium starts in the background. Ask Codex to run `sbx-chrome show` or run this in another terminal on your Mac.
+Codex starts in your terminal. In `off` and `agent` modes, Chromium opens on your desktop. In a second terminal, run `sbx exec browser sbx-chrome automation` to check the selected mode. This example prints `agent` unless you selected `off`.
+
+In `agent` mode, ask Codex which tabs are open. Check its answer against the window. If a site fails to load, check [which sites the sandbox can reach](#can-i-open-any-website). Sign in yourself and keep passwords and verification codes out of chat. The agent can use the permissions available in that browser session.
+
+In `off` mode, use the browser yourself. You can still ask Codex to work with text you paste into chat. The kit leaves browser tools out of your Codex configuration and starts Chromium without a remote debugging port. Codex still has shell access inside the sandbox and can run other software.
+
+## Bring back a window in advanced mode
+
+We verified the detachable window on macOS. Run this example in a new terminal.
 
 ```sh
-sbx exec browser-lab sbx-chrome show
+sbx create codex --name browser-adv --display \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.1 \
+  --kit-arg automation=advanced
+
+sbx run --name browser-adv
 ```
 
-Type a few words in the address bar. Press the red button on the outer SBX window, then run the same command again. Your text should still be there. The agent stays connected to the same Chromium session through the Chrome DevTools MCP server. The agent can also run `sbx-chrome hide` when you say “continue in the background”. Closing a tab inside Chromium still closes that tab.
+Ask Codex to show the browser or run `sbx exec browser-adv sbx-chrome show` in a second terminal. Type a few words in the address bar. Press the red close button on the outer Mac window, then show the browser again the same way. Your text should still be there.
 
-Leave out the argument for the regular window. I'd use that for sign-in flows with popups. The experimental bridge handles one window and has limited keyboard layout and clipboard support. Stopping the sandbox ends the live session.
+Chromium runs on a private display inside the sandbox. The bridge connects that display to your desktop while the window is visible. Closing the outer window leaves the browser and its MCP connection running. Closing a tab inside Chromium still closes that tab.
+
+Ask Codex to hide the window and continue the current task or run `sbx exec browser-adv sbx-chrome hide`. Check the window with `sbx exec browser-adv sbx-chrome display-status`. A visible window reports `attached` and a dismissed one reports `hidden`. Stopping the sandbox ends the live session.
+
+The experimental bridge handles one window and has limited keyboard layout and clipboard support. Use `agent` for sign-in flows that open popups.
+
+## Can I open any website?
+
+For the advanced sandbox, substitute `browser-adv` for `browser`. With the default network policy, SBX blocks connections unless an allow rule covers them. Existing rules depend on your installation and selected kits. This browser kit adds no destinations. From another terminal on your computer, check a site with `sbx policy check network --sandbox browser example.com:443`. Substitute the site you want to open.
+
+If a site fails to load, open a second terminal on your computer and run `sbx policy log browser --type network` to see which connections SBX blocked.
+
+If you trust a blocked site and need it for this task, run `sbx policy allow network --sandbox browser HOSTNAME:443` in that terminal. Replace HOSTNAME with the exact site name. This lets every process in that sandbox reach the site.
 
 ### Upgrading from 1.x (the v2 kit)
 
@@ -88,9 +80,9 @@ Two other changes:
   kit registers, and its `playwright` entry points at a config that no longer
   exists.
 
-## Using it
+## Browser tools in agent and advanced modes
 
-Ask the agent to open a page — it uses the MCP tools. In the shell:
+These modes register Chrome DevTools MCP for supported agents, including Claude Code, Codex, Gemini CLI, Cursor and OpenCode. Ask your agent to open a page or run a command in the sandbox shell.
 
 | Command | What |
 | --- | --- |
@@ -148,6 +140,18 @@ Run `sbx-chrome diag` in the sandbox shell, even with Chromium stopped. It reads
 
 Use `SBX_PROXY_MODE=direct` only for a user-requested bypass, and restart to switch an existing browser. Direct mode loses credential injection and HTTP request rules; network-level sandbox restrictions remain. Proxy injection does not keep website passwords, login cookies, or other browser-profile data out of the guest or hide them from its same-user agent.
 
+### Connect another agent
+
+The kit bundles Node and Chrome DevTools MCP. In `agent` and `advanced` modes, the kit checks for Claude Code, Codex, Gemini CLI, Cursor Agent and OpenCode during setup and at startup. If you install one later, run `sbx-browser-register` in the sandbox and restart your agent.
+
+For Antigravity, run `agy mcp list` in the sandbox. If `chrome-devtools` is missing, run the following command there.
+
+```sh
+agy mcp add chrome-devtools /opt/sbx-chromium/bin/sbx-browser-mcp
+```
+
+Other clients that support stdio MCP can use the same executable as their server command. The client must run inside the sandbox. Check its environment settings below if the browser reports a proxy error.
+
 ### What each agent passes to the MCP server
 
 An agent launches `sbx-browser-mcp` using the environment available to that agent, subject to its MCP forwarding rules. When the server starts Chromium, its launch settings come from that environment. An existing browser keeps its launch settings. When `sbx-browser-mcp` requires the proxy, it checks that the recorded proxy endpoint, CA and applied `NO_PROXY` list match its current configuration before attaching, and refuses attachment if they differ; attachment does not change the running browser's environment. Starting the browser manually cannot repair missing MCP variables, because the server validates its own configuration before attaching.
@@ -176,7 +180,7 @@ builds the content. Everything lives under `/opt/sbx-chromium`:
 | `share/fonts`, `etc/fonts` | Liberation, DejaVu, Noto Color Emoji and a private fontconfig config |
 | `share/X11/xkb` | keyboard data for the Wayland client |
 | `node/`, `chrome-devtools-mcp/` | the MCP server (pinned, `devtoolsMcp` arg) and its runtime |
-| `bin/` | `sbx-chromium`, `sbx-chrome`, `sbx-browser-mcp`, `sbx-browser-register` |
+| `bin/` | `sbx-automation`, `sbx-chromium`, `sbx-chrome`, `sbx-browser-mcp`, `sbx-browser-register` |
 
 Outside the prefix the overlay adds only symlinks in `/usr/local/bin` — nothing
 under `/home`. MCP registration can't be a layer (each agent kit also writes
@@ -238,7 +242,7 @@ sbx run docker.io/docker/sbx-kit-claude:2.1.278 --display \
   `linux/amd64` and `linux/arm64` each on a native runner (Chromium's smoke
   test does not survive QEMU), and merges them into
   `docker.io/$DOCKERHUB_USERNAME/sbx-chromium-display:<version>`, plus
-  `:latest` unless the tag is a pre-release (`v2.1.1-rc1`). The tag is passed
+  `:latest` unless the tag is a pre-release (`v2.2.1-rc1`). The tag is passed
   into the descriptor as `kitVersion`, so it is also the version inside the
   image.
   It needs the repository variable `DOCKERHUB_USERNAME` and the secret
