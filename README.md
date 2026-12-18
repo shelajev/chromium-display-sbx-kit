@@ -14,7 +14,7 @@ You'll need [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) with Displ
 
 ```sh
 sbx create codex --name browser --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.2 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.3 \
   --kit-arg automation=agent
 
 sbx run --name browser
@@ -32,7 +32,7 @@ We verified the detachable window on macOS. Run this example in a new terminal.
 
 ```sh
 sbx create codex --name browser-adv --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.2 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.3 \
   --kit-arg automation=advanced
 
 sbx run --name browser-adv
@@ -44,7 +44,12 @@ Chromium runs on a private display inside the sandbox. The bridge connects that 
 
 Ask Codex to hide the window and continue the current task or run `sbx exec browser-adv sbx-chrome hide`. Check the window with `sbx exec browser-adv sbx-chrome display-status`. A visible window reports `attached` and a dismissed one reports `hidden`. Stopping the sandbox ends the live session.
 
-The experimental bridge handles one window and has limited keyboard layout and clipboard support. Use `agent` for sign-in flows that open popups.
+With `advanced`, you can copy and paste plain text while the Chromium window has focus. Run these checks on your computer. Each command prints `true` if Docker Sandboxes allows that direction.
+
+- From your computer into Chromium, run `sbx settings get clipboard.textPaste`.
+- From Chromium back to your computer, run `sbx settings get clipboard.textCopy`.
+
+The bridge supports one window and has limited keyboard layout support. Use `agent` for sign-in flows that open popups.
 
 ## Can I open any website?
 
@@ -242,7 +247,7 @@ sbx run docker.io/docker/sbx-kit-claude:2.1.278 --display \
   `linux/amd64` and `linux/arm64` each on a native runner (Chromium's smoke
   test does not survive QEMU), and merges them into
   `docker.io/$DOCKERHUB_USERNAME/sbx-chromium-display:<version>`, plus
-  `:latest` unless the tag is a pre-release (`v2.2.2-rc1`). The tag is passed
+  `:latest` unless the tag is a pre-release (`v2.2.3-rc1`). The tag is passed
   into the descriptor as `kitVersion`, so it is also the version inside the
   image.
   It needs the repository variable `DOCKERHUB_USERNAME` and the secret
