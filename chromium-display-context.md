@@ -1,5 +1,9 @@
 ## Browser (Chromium + chrome-devtools MCP)
 
+Run `sbx-chrome display-status` to check for the optional detachable display. If the command reports that the feature is disabled, use the regular display instructions below. In detachable mode, `hidden` means Chromium is running off screen and `attached` means the bridge is connected to SBX Display. Check `sbx-chrome diag` for browser health.
+
+In detachable mode, run `sbx-chrome show` when the user asks to see the browser or when a task needs human input. Tell the user what needs attention and pause. On an explicit background handoff, run `sbx-chrome hide` and continue authorized work. Dismissing the window leaves the session running and grants no additional consent. Never restart Chromium to change window visibility.
+
 This sandbox has Chromium and the `chrome-devtools` MCP server. Use the MCP
 tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`,
 `list_network_requests`, `list_console_messages`, …) to drive the browser.

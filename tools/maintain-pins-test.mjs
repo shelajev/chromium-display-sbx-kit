@@ -127,6 +127,10 @@ function setup(config={}) {
   for(const f of files) {
     fs.mkdirSync(path.dirname(root+'/'+f),{recursive:true});
     let text=fs.readFileSync(repo+'/'+f,'utf8');
+    // The local mirror fixture has its own timeline independent of releases.
+    if(f==='chromium-display.yaml') text=text
+      .replace(/(\n  chromium:\s*\n    default: )"[^"]+"/, '$1"'+oldChrome.split('-')[0]+'"')
+      .replace(/(\n  chromiumDebianRevision:\s*\n    default: )"[^"]+"/, '$1"'+oldChrome.split('-')[1]+'"');
     if(f.endsWith('dockerfile')) text=text.replace(/@sha256:[a-f0-9]{64}/g,'@'+old.digest);
     fs.writeFileSync(root+'/'+f,text);
   }

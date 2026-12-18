@@ -26,7 +26,7 @@ Compose the kit onto an agent workload:
 
 ```bash
 sbx run docker.io/docker/sbx-kit-claude:2.1.278 --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.0.3 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.0 \
   --name claude-browser .
 ```
 
@@ -34,11 +34,33 @@ Or with Codex:
 
 ```bash
 sbx run docker.io/docker/sbx-kit-codex:0.166.0 --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.0.3 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.0 \
   --name codex-browser .
 ```
 
 Reattach with `sbx run --name claude-browser`.
+
+## Close the window while your agent works
+
+With several agents running I'd quite like to get the browsers off my desktop. I still want to open one when an agent needs me to sign in.
+
+On macOS you can try the experimental detachable display in a new sandbox. You need Docker Sandboxes with Display support and a configured Codex agent.
+
+```sh
+sbx run codex --name browser-lab --display \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.1.0 \
+  --kit-arg detachableDisplay=true
+```
+
+Chromium starts in the background. Ask Codex to run `sbx-chrome show` or run this in another terminal on your Mac.
+
+```sh
+sbx exec browser-lab sbx-chrome show
+```
+
+Type a few words in the address bar. Press the red button on the outer SBX window, then run the same command again. Your text should still be there. The agent stays connected to the same Chromium session through the Chrome DevTools MCP server. The agent can also run `sbx-chrome hide` when you say “continue in the background”. Closing a tab inside Chromium still closes that tab.
+
+Leave out the argument for the regular window. I'd use that for sign-in flows with popups. The experimental bridge handles one window and has limited keyboard layout and clipboard support. Stopping the sandbox ends the live session.
 
 ### Upgrading from 1.x (the v2 kit)
 
