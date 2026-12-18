@@ -33,7 +33,7 @@ over stdio through a WebMCP tool call. Only then is the overlay copied out.
 ```bash
 docker buildx build . -f chromium-display.yaml \
   --platform linux/amd64,linux/arm64 --push \
-  -t docker.io/olegselajev241/sbx-chromium-display:2.0.0 \
+  -t docker.io/olegselajev241/sbx-chromium-display:2.2.5 \
   -t docker.io/olegselajev241/sbx-chromium-display:latest
 ```
 

@@ -110,17 +110,7 @@ See the [display and proxy reference](TROUBLESHOOTING.md) for missing proxy vari
 
 ## Upgrading from Chromium kit 1.x
 
-The old command needed a saved template with Claude baked in:
-
-```bash
-# old — no longer needed
-sbx run claude --display --template docker.io/olegselajev241/sbx-chromium-claude:latest \
-  --kit docker.io/olegselajev241/sbx-chromium-display:latest ...
-```
-
-Drop `--template`: the browser is in the kit now, so you get the agent
-workload's current version and the kit's layers are cached like any image —
-nothing is installed while the sandbox comes up.
+Remove `--template` from your old command and use the Chromium kit shown above. The kit now includes the browser, so you can choose your agent separately. Docker caches the kit layers between runs.
 
 Two other changes:
 
