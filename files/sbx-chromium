@@ -93,7 +93,6 @@ if [ "${SBX_CHROME_DISABLE_GPU:-0}" = 1 ]; then
 fi
 
 exec "$PREFIX/chromium/chromium" \
-  --no-sandbox \
   --disable-dev-shm-usage \
   --no-first-run \
   --no-default-browser-check \

@@ -30,6 +30,28 @@
 
 ARG PREFIX=/opt/sbx-chromium
 
+FROM rust:1.95.0-trixie AS bridge
+WORKDIR /bridge
+COPY bridge/ ./
+RUN --mount=type=secret,id=proxy-ca,required=false,mode=0444 <<'EOF'
+set -eu
+ca=/etc/ssl/certs/ca-certificates.crt
+if [ -s /run/secrets/proxy-ca ]; then ca=/run/secrets/proxy-ca; fi
+export CARGO_HTTP_CAINFO="$ca"
+sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/*.sources
+apt-get -o Acquire::https::CAInfo="$ca" update
+apt-get -o Acquire::https::CAInfo="$ca" install -y --no-install-recommends libpixman-1-dev libxkbcommon-dev pkg-config
+cargo test --locked
+cargo build --locked --release
+mkdir /notices
+cp SMITHAY-LICENSE.txt /notices/
+for crate in "$CARGO_HOME"/registry/src/*/*; do
+  dir="/notices/$(basename "$crate")"
+  mkdir -p "$dir"
+  find "$crate" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' -o -name Cargo.toml \) -exec cp {} "$dir/" \;
+done
+EOF
+
 # ── Chromium and its closure ─────────────────────────────────────────────────
 # Upstream Debian rather than DHI's debian-base: DHI rebuilds the toolchain
 # packages (gcc-14-base …+dhi3) and upstream chromium's dependency chain pins
@@ -68,6 +90,7 @@ echo "Acquire::https::CAInfo \"$ca\";" > /etc/apt/apt.conf.d/99ca
 apt-get update
 apt-get install -y --no-install-recommends \
   "chromium=${CHROMIUM_VERSION}-${CHROMIUM_DEBIAN_REVISION}" \
+  "chromium-common=${CHROMIUM_VERSION}-${CHROMIUM_DEBIAN_REVISION}" \
   fontconfig fonts-liberation fonts-dejavu-core fonts-noto-color-emoji xkb-data \
   "libnss3=${NSS_VERSION}" "libnss3-tools=${NSS_VERSION}"
 rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca
@@ -132,6 +155,8 @@ install -d "$PREFIX/share/doc"
 for pkg in chromium fonts-liberation fonts-dejavu-core fonts-noto-color-emoji libnss3-tools; do
   cp -L "/usr/share/doc/$pkg/copyright" "$PREFIX/share/doc/$pkg.copyright"
 done
+dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > "$PREFIX/share/doc/debian-build-packages.tsv"
+cp -L --parents /usr/share/doc/*/copyright "$PREFIX/share/doc/"
 EOF
 
 # ── chrome-devtools-mcp and node ─────────────────────────────────────────────
@@ -149,6 +174,7 @@ if [ -s /run/secrets/proxy-ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/pr
 test "$(npm config get min-release-age)" = 7
 install -d "$PREFIX/node/bin" /tmp/pack
 cp -L "$(command -v node)" "$PREFIX/node/bin/node"
+node -e 'fetch("https://raw.githubusercontent.com/nodejs/node/"+process.version+"/LICENSE").then(async r=>{if(!r.ok)throw Error(r.status);require("fs").writeFileSync(process.argv[1],await r.text())})' "$PREFIX/node/LICENSE"
 # npm unpacks it (this image has no gzip); --ignore-scripts because nothing
 # from the registry runs at build time, and the package has none anyway.
 npm install --silent --prefix /tmp/pack --ignore-scripts --no-audit --no-fund \
@@ -169,6 +195,9 @@ ARG CHROMIUM_VERSION
 ARG DEVTOOLS_MCP_VERSION
 COPY --from=chromium $PREFIX $PREFIX
 COPY --from=mcp $PREFIX $PREFIX
+COPY --from=bridge /bridge/target/release/chrome-bridge $PREFIX/libexec/chrome-bridge
+COPY --from=bridge /notices/ $PREFIX/share/doc/bridge/
+COPY --chmod=0755 files/sbx-display-mode $PREFIX/bin/
 COPY --chmod=0755 files/sbx-chromium files/sbx-chrome files/sbx-browser-mcp files/sbx-browser-register $PREFIX/bin/
 COPY files/register.mjs files/display.sh files/wayland-probe.mjs files/lifecycle.mjs files/proxy-trust.mjs $PREFIX/libexec/
 COPY files/test /tmp/test
@@ -182,7 +211,9 @@ chown -R 0:0 "$PREFIX"
 chmod -R u+rwX,go+rX,go-w "$PREFIX"
 EOF
 ENV CHROMIUM_VERSION=$CHROMIUM_VERSION DEVTOOLS_MCP_VERSION=$DEVTOOLS_MCP_VERSION PREFIX=$PREFIX
-RUN sh /tmp/test/smoke.sh closure
+# BuildKit runs the smoke test as root. The temporary root-only launcher
+# never reaches the exported overlay.
+RUN cp "$PREFIX/bin/sbx-chromium" /tmp/runtime-launcher && sed -i '/^  --disable-dev-shm-usage/i\  --no-sandbox \\' "$PREFIX/bin/sbx-chromium" && sh /tmp/test/smoke.sh closure
 # curl is in the platform floor every workload carries (sbx-chrome probes the
 # DevTools port with it); this base just does not have it.
 RUN --mount=type=secret,id=proxy-ca,required=false,mode=0444 <<'EOF'
@@ -200,7 +231,7 @@ apt-get install -y --no-install-recommends curl openssl
 curl --version | head -1
 rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca
 EOF
-RUN sh /tmp/test/smoke.sh
+RUN sh /tmp/test/smoke.sh && mv /tmp/runtime-launcher "$PREFIX/bin/sbx-chromium" && ! grep -q -- --no-sandbox "$PREFIX/bin/sbx-chromium"
 RUN <<'EOF'
 set -eu
 install -d -m 0755 /out/opt /out/usr/local/bin
