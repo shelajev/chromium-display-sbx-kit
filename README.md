@@ -14,7 +14,7 @@ You'll need [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) with Displ
 
 ```sh
 sbx create codex --name browser --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.3 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.4 \
   --kit-arg automation=agent
 
 sbx run --name browser
@@ -32,7 +32,7 @@ We verified the detachable window on macOS. Run this example in a new terminal.
 
 ```sh
 sbx create codex --name browser-adv --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.3 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.4 \
   --kit-arg automation=advanced
 
 sbx run --name browser-adv
@@ -251,7 +251,7 @@ sbx run docker.io/docker/sbx-kit-claude:2.1.278 --display \
   `linux/amd64` and `linux/arm64` each on a native runner (Chromium's smoke
   test does not survive QEMU), and merges them into
   `docker.io/$DOCKERHUB_USERNAME/sbx-chromium-display:<version>`, plus
-  `:latest` unless the tag is a pre-release (`v2.2.3-rc1`). The tag is passed
+  `:latest` unless the tag is a pre-release (`v2.2.4-rc1`). The tag is passed
   into the descriptor as `kitVersion`, so it is also the version inside the
   image.
   It needs the repository variable `DOCKERHUB_USERNAME` and the secret

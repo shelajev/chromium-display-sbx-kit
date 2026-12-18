@@ -53,7 +53,7 @@ args:
     pattern: "^(off|agent|advanced)$"
     description: "off: window controls only, agent: DevTools MCP, advanced: MCP and detachable display"
   kitVersion:
-    default: "2.2.3"
+    default: "2.2.4"
     pattern: '^[0-9]+(\.[0-9A-Za-z-]+)*$'
     description: This kit's own release version (set from the git tag in CI)
     # A build-phase arg is what the frontend expands into the published
