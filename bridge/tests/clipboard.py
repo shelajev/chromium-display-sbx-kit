@@ -138,6 +138,9 @@ def check_window_focus(guest, host, keyboard):
     guest.send(15, 0)
     guest.send(14, 0)
     assert word(guest.until(13, 1), 4) == 9
+    for serial, state in ((20, 1), (21, 0)):
+        host.send(keyboard, 3, words(serial, 100, 31, state))
+        assert guest.until(13, 3)[8:] == words(31, state)
     print("Keyboard focus followed the second window and returned to the first")
 
 
