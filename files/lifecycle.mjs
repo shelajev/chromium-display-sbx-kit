@@ -334,7 +334,11 @@ async function diag() {
 }
 const [command = 'start', ...rest] = process.argv.slice(2);
 try {
-  if (['--help', '-h'].includes(command)) console.log('sbx-chrome [start [URL] | URL | stop | restart [URL] | status | diag | automation | display-status | show | hide]');
+  if (browserOnly && (rest.length || !['start','stop','restart','status','diag','doctor','--if-display','--help','-h'].includes(command))) {
+    throw new Error('Use sbx-chrome start without a URL (automation=off)');
+  }
+  if (browserOnly && ['--help', '-h'].includes(command)) console.log('sbx-chrome [start | show | hide | display-status | status | automation | diag | stop | restart]');
+  else if (['--help', '-h'].includes(command)) console.log('sbx-chrome [start [URL] | URL | stop | restart [URL] | status | diag | automation | display-status | show | hide]');
   else {
     const release = await lock();
     try {

@@ -51,7 +51,7 @@ args:
   automation:
     default: "agent"
     pattern: "^(off|agent|advanced)$"
-    description: "off: browser only, agent: DevTools MCP, advanced: MCP and detachable display"
+    description: "off: window controls only, agent: DevTools MCP, advanced: MCP and detachable display"
   kitVersion:
     default: "2.2.3"
     pattern: '^[0-9]+(\.[0-9A-Za-z-]+)*$'

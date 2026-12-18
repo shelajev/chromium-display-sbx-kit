@@ -139,7 +139,13 @@ cmp before.toml "$HOME/.codex/config.toml"
   test ! -e "$HOME/.codex/config.toml"
   if sbx-browser-mcp </dev/null; then exit 1; fi
   if sbx-chrome show; then exit 1; fi
+  # Off mode must reject navigation before it can create or restart a process.
+  if sbx-chrome start https://example.invalid; then exit 1; fi
+  if sbx-chrome https://example.invalid; then exit 1; fi
+  if sbx-chromium --dump-dom about:blank; then exit 1; fi
+  if sbx-chromium --remote-debugging-port=9222; then exit 1; fi
   sbx-chrome start
+  if sbx-chrome restart https://example.invalid; then exit 1; fi
   sbx-chrome status
   sbx-chrome diag | "$PREFIX/node/bin/node" -e '
     const fs = require("node:fs");

@@ -2,7 +2,7 @@
 
 First run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
 
-- `off` leaves browsing to the person. Do not register MCP, launch debugging, drive the browser or inspect its profile. Work from text or an export the person supplies. Stop here and skip the browser tool instructions below.
+- `off` permits window management. When asked to open Chromium, run `sbx-chrome start` without a URL. On an SBX Wayland display, use `sbx-chrome show`, `sbx-chrome hide` and `sbx-chrome display-status` to manage the window. Hiding keeps the session alive. Use `sbx-chrome status` to check the process. Never switch modes or restart to change visibility. Leave navigation and all page interaction to the person. Do not inspect tabs, profiles or page content, use other browser launchers, register MCP or enable debugging. Work from text the person supplies. Skip the browser tool instructions below.
 - `agent` shares a regular Chromium window when Display is enabled. Without Display, MCP starts Chromium headless on demand.
 - `advanced` starts with the window hidden. Use `sbx-chrome display-status` to check for `hidden` or `attached`. Run `sbx-chrome show` when asked or when human input is needed. Explain what needs attention and pause. On an explicit background handoff, run `sbx-chrome hide` and continue authorized work. The outer close button leaves the browser running and grants no additional consent. Never restart Chromium to change visibility.
 

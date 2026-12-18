@@ -8,6 +8,17 @@
 set -eu
 PREFIX=@PREFIX@
 automation=$("$PREFIX/bin/sbx-automation")
+# In off mode only the managed blank launch and version checks are supported.
+if [ "$automation" = off ]; then
+  case "$#:${1-}" in
+    1:--version|1:--product-version) ;;
+    3:--user-data-dir=*)
+      if [ "$2" != --sbx-browser-only ] || [ "$3" != about:blank ]; then
+        echo "Use sbx-chrome start (automation=off)" >&2; exit 2
+      fi ;;
+    *) echo "Use sbx-chrome start (automation=off)" >&2; exit 2 ;;
+  esac
+fi
 . "$PREFIX/libexec/display.sh"
 # One-shot requests bypass display discovery, including strict overrides.
 for arg in "$@"; do

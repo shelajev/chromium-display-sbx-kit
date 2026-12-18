@@ -24,7 +24,7 @@ Codex starts in your terminal. In `off` and `agent` modes, Chromium opens on you
 
 In `agent` mode, ask Codex which tabs are open. Check its answer against the window. If a site fails to load, check [which sites the sandbox can reach](#can-i-open-any-website). Sign in yourself and keep passwords and verification codes out of chat. The agent can use the permissions available in that browser session.
 
-In `off` mode, use the browser yourself. You can still ask Codex to work with text you paste into chat. The kit leaves browser tools out of your Codex configuration and starts Chromium without a remote debugging port. Codex still has shell access inside the sandbox and can run other software.
+In `off` mode, you handle all browsing. On a sandbox Wayland display, the agent can run `sbx-chrome start`, `sbx-chrome show` and `sbx-chrome hide` for you. Hiding the window keeps your tabs open. The kit skips browser tool registration and starts Chromium without a remote debugging port. The agent still has shell access inside the sandbox and can run other software.
 
 ## Bring back a window in advanced mode
 
@@ -44,7 +44,7 @@ Chromium runs on a private display inside the sandbox. The bridge connects that 
 
 Ask Codex to hide the window and continue the current task or run `sbx exec browser-adv sbx-chrome hide`. Check the window with `sbx exec browser-adv sbx-chrome display-status`. A visible window reports `attached` and a dismissed one reports `hidden`. Stopping the sandbox ends the live session.
 
-In `advanced` mode, you can copy and paste plain text while the Chromium window has focus. Docker Sandboxes 0.56 disables both directions by default. These settings apply to all your local sandboxes, including running ones. Run the commands on your computer and enable only the direction you need.
+In `off` and `advanced` modes, you can copy and paste plain text while the Chromium window has focus. Docker Sandboxes 0.56 disables both directions by default. These settings apply to all your local sandboxes, including running ones. Run the commands on your computer and enable only the direction you need.
 
 | Direction | Check | Enable |
 |---|---|---|
@@ -53,7 +53,7 @@ In `advanced` mode, you can copy and paste plain text while the Chromium window 
 
 To turn either setting off, use `false` in place of `true`.
 
-The `advanced` mode supports one window and has limited keyboard layout support. If sign-in opens a popup, use `--kit-arg automation=agent` when you create the sandbox.
+In `off` and `advanced` modes, the display bridge shows one Chromium window at a time. When a separate sign-in window opens, the bridge switches to it and gives it keyboard focus. Closing that sign-in window returns focus to the previous window. Some keyboard layouts may map keys differently.
 
 ## Can I open any website?
 
