@@ -44,12 +44,16 @@ Chromium runs on a private display inside the sandbox. The bridge connects that 
 
 Ask Codex to hide the window and continue the current task or run `sbx exec browser-adv sbx-chrome hide`. Check the window with `sbx exec browser-adv sbx-chrome display-status`. A visible window reports `attached` and a dismissed one reports `hidden`. Stopping the sandbox ends the live session.
 
-With `advanced`, you can copy and paste plain text while the Chromium window has focus. Run these checks on your computer. Each command prints `true` if Docker Sandboxes allows that direction.
+In `advanced` mode, you can copy and paste plain text while the Chromium window has focus. Docker Sandboxes 0.56 disables both directions by default. These settings apply to all your local sandboxes, including running ones. Run the commands on your computer and enable only the direction you need.
 
-- From your computer into Chromium, run `sbx settings get clipboard.textPaste`.
-- From Chromium back to your computer, run `sbx settings get clipboard.textCopy`.
+| Direction | Check | Enable |
+|---|---|---|
+| Paste from your computer into Chromium | `sbx settings get clipboard.textPaste` | `sbx settings set clipboard.textPaste true` |
+| Let sandbox processes copy text to your computer | `sbx settings get clipboard.textCopy` | `sbx settings set clipboard.textCopy true` |
 
-The bridge supports one window and has limited keyboard layout support. Use `agent` for sign-in flows that open popups.
+To turn either setting off, use `false` in place of `true`.
+
+The `advanced` mode supports one window and has limited keyboard layout support. If sign-in opens a popup, use `--kit-arg automation=agent` when you create the sandbox.
 
 ## Can I open any website?
 
