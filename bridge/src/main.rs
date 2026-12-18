@@ -206,6 +206,7 @@ use smithay::{
         input::{Axis, AxisSource, ButtonState, KeyState},
         renderer::{pixman::PixmanRenderer, Bind, Offscreen},
     },
+    desktop::{utils::under_from_surface_tree, WindowSurfaceType},
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent},
     output::{Mode, Output, PhysicalProperties, Subpixel},
     utils::SERIAL_COUNTER as SERIAL,
@@ -473,7 +474,17 @@ impl App {
     fn motion(&mut self, x: f64, y: f64, time: u32) {
         self.pos = (x, y);
         let pointer = self.seat.get_pointer().unwrap();
-        let focus = self.front.clone().map(|s| (s, (0., 0.).into()));
+        // Hit-test the same tree we paint. Host events are already in logical
+        // coordinates, including on Retina. Smithay subtracts the target origin.
+        let focus = self.front.as_ref().and_then(|root| {
+            under_from_surface_tree(
+                root,
+                (x, y).into(),
+                (0, 0),
+                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+            )
+            .map(|(surface, origin)| (surface, origin.to_f64()))
+        });
         pointer.motion(
             self,
             focus,
@@ -621,6 +632,8 @@ handler!(ptr::WlPointer, ptr::Event, |a, o, e, _q| {
         } => {
             a.clipboard_input(serial);
             let state = if state == wayland_client::WEnum::Value(ptr::ButtonState::Pressed) {
+                // A bubble may have opened or closed under a stationary pointer.
+                a.motion(a.pos.0, a.pos.1, time);
                 ButtonState::Pressed
             } else {
                 ButtonState::Released

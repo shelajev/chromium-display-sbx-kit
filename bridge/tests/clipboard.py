@@ -73,6 +73,7 @@ def guest_connection(path):
     guest.send(10, 1, words(11))
     guest.send(9, 6)
     guest.send(10, 4, guest.until(10, 0))
+    guest.globals = ids
     return guest
 
 
@@ -144,6 +145,63 @@ def check_window_focus(guest, host, keyboard):
     print("Keyboard focus followed the second window and returned to the first")
 
 
+def check_bubble(guest, host, ids, surface):
+    # Fake an ordinary page plus an input-bearing Chromium child surface.
+    for name, obj in [("wl_shm", 17), ("wl_subcompositor", 18)]:
+        guest.send(2, 0, words(guest.globals[name]) + string(name) + words(1, obj))
+    guest.send(5, 0, words(19))
+    with tempfile.TemporaryFile() as backing:
+        backing.truncate(65536)
+        guest.send(17, 0, words(20, 65536), backing.fileno())
+    guest.send(20, 0, words(21, 0, 100, 100, 400, 0))
+    guest.send(9, 1, words(21, 0, 0))
+    guest.send(9, 6)
+
+    def sync(callback):
+        guest.send(1, 0, words(callback))
+        guest.until(callback, 0)
+
+    sync(14)
+    host.send(ids["wl_seat"], 0, words(3))
+    pointer = word(host.until(ids["wl_seat"], 0))
+    host.send(pointer, 0, words(30, surface, 45*256, 37*256))
+    # A compositor may have given the root focus when we bound wl_pointer.
+    # Wait for the first frame so either behavior starts at the same point.
+    guest.until(19, 5)
+
+    guest.send(4, 0, words(22))
+    guest.send(18, 1, words(23, 22, 9))
+    guest.send(23, 1, words(40, 30))
+    guest.send(20, 0, words(24, 40000, 40, 40, 160, 0))
+    guest.send(22, 1, words(24, 0, 0))
+    guest.send(22, 6)
+    guest.send(9, 6)
+    sync(14)
+
+    def click(serial, target, x, y):
+        host.send(pointer, 3, words(serial, 100, 272, 1))
+        host.send(pointer, 3, words(serial+1, 101, 272, 0))
+        while True:
+            obj, event, data = guest.recv()
+            if obj == 19 and event == 3:
+                raise AssertionError(f"button delivered before entering surface {target}")
+            if obj == 19 and event == 0:
+                assert data[4:] == words(target, x*256, y*256)
+                break
+        for state in (1, 0):
+            assert guest.until(19, 3)[8:] == words(272, state)
+
+    click(31, 22, 5, 7)
+    # An empty input region on the same visible surface lets clicks through.
+    guest.send(4, 1, words(25))
+    guest.send(22, 5, words(25))
+    guest.send(22, 6)
+    guest.send(9, 6)
+    sync(14)
+    click(33, 9, 45, 37)
+    print("Child surface click, local coordinates and input region passed")
+
+
 def check(server, path, control):
     guest = guest_connection(path)
     show = subprocess.Popen([sys.argv[1], "show"])
@@ -194,6 +252,7 @@ def check(server, path, control):
     assert os.read(read, 1) == b""
     os.close(read)
     print("Stale offer denied after focus loss")
+    check_bubble(guest, host, ids, surface)
     control("hide")
     assert "hidden" in control("status")
     print("Detach passed")
