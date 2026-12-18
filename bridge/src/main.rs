@@ -32,6 +32,9 @@ use smithay::{
         shm::{ShmHandler, ShmState},
     },
 };
+use wayland_protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1 as fsm, wp_fractional_scale_v1 as fs,
+};
 use wayland_protocols::xdg::shell::server::xdg_toplevel;
 use wayland_server::{
     backend::{ClientData, ClientId, DisconnectReason},
@@ -142,6 +145,7 @@ struct App {
 
     seat: Seat<Self>,
     host: Option<Host>,
+    scale: i32,
     dirty: bool,
     size: (i32, i32),
     frames: u64,
@@ -216,7 +220,7 @@ use wayland_client::{
         wl_buffer as wb, wl_compositor, wl_keyboard as kb, wl_pointer as ptr, wl_registry,
         wl_seat as seat, wl_shm, wl_shm_pool, wl_surface as ws,
     },
-    Connection, Dispatch, QueueHandle,
+    Connection, Dispatch, Proxy, QueueHandle,
 };
 use wayland_protocols::xdg::shell::client::{
     xdg_surface as xs, xdg_toplevel as xt, xdg_wm_base as wm,
@@ -225,6 +229,8 @@ use wayland_protocols::xdg::shell::client::{
 impl OutputHandler for App {}
 smithay::delegate_output!(App);
 struct Host {
+    preferred: Option<u32>,
+    _fractional: Option<fs::WpFractionalScaleV1>,
     _conn: Connection,
     surface: ws::WlSurface,
     top: xt::XdgToplevel,
@@ -251,6 +257,18 @@ impl Host {
         let shell: wm::XdgWmBase = globals.bind(h, 1..=3, ())?;
         let seat = globals.bind(h, 1..=5, ())?;
         let surface = comp.create_surface(h, ());
+        let fractional = if surface.version() >= 3 {
+            globals
+                .bind::<fsm::WpFractionalScaleManagerV1, _, _>(h, 1..=1, ())
+                .ok()
+                .map(|manager| {
+                    let scale = manager.get_fractional_scale(&surface, h, ());
+                    manager.destroy();
+                    scale
+                })
+        } else {
+            None
+        };
         let role = shell.get_xdg_surface(&surface, h, ());
         let top = role.get_toplevel(h, ());
         top.set_app_id("chromium-browser".into());
@@ -259,6 +277,8 @@ impl Host {
         conn.flush()?;
         Ok((
             Host {
+                preferred: fractional.is_none().then_some(120),
+                _fractional: fractional,
                 _conn: conn,
                 surface,
                 top,
@@ -297,6 +317,31 @@ macro_rules! handler { ($obj:ty,$evt:ty,|$a:ident,$o:ident,$e:ident,$q:ident| $b
  fn event($a:&mut App,$o:&$obj,$e:$evt,_:&(),_:&Connection,$q:&QueueHandle<App>) $body
  }
 }; }
+delegate_noop!(App: ignore fsm::WpFractionalScaleManagerV1);
+handler!(fs::WpFractionalScaleV1, fs::Event, |a, _o, e, _q| {
+    if let fs::Event::PreferredScale { scale } = e {
+        a.host.as_mut().unwrap().preferred = Some(scale);
+    }
+});
+
+// Wayland sends units of 1/120. Round up for integer buffer scales,
+// keeping the same pixel budget as the largest supported 1x window.
+fn buffer_scale(preferred: u32, (w, h): (i32, i32)) -> i32 {
+    if preferred > 120 && i64::from(w) * i64::from(h) <= 2048 * 1536 {
+        2
+    } else {
+        1
+    }
+}
+
+#[test]
+fn scale_respects_pixel_budget() {
+    assert_eq!(buffer_scale(120, (1280, 896)), 1);
+    assert_eq!(buffer_scale(180, (1280, 896)), 2);
+    assert_eq!(buffer_scale(240, (2048, 1536)), 2);
+    assert_eq!(buffer_scale(360, (4096, 3072)), 1);
+}
+
 handler!(wm::XdgWmBase, wm::Event, |_a, o, e, _q| {
     if let wm::Event::Ping { serial } = e {
         o.pong(serial)
@@ -343,7 +388,6 @@ fn sync_device<T>(
 handler!(seat::WlSeat, seat::Event, |a, o, e, q| {
     if let seat::Event::Capabilities { capabilities } = e {
         if let Ok(c) = capabilities.into_result() {
-            use wayland_client::Proxy;
             let host = a.host.as_mut().unwrap();
             let keyboard = c.contains(seat::Capability::Keyboard);
             sync_device(
@@ -414,7 +458,12 @@ impl App {
         );
         pointer.frame(self);
     }
+    fn pixel_size(&self) -> (i32, i32) {
+        (self.size.0 * self.scale, self.size.1 * self.scale)
+    }
     fn paint(&mut self, r: &mut PixmanRenderer, q: &QueueHandle<App>) -> ResultAny<()> {
+        let dimensions = self.pixel_size();
+        let scale = f64::from(self.scale);
         let Some(host) = self.host.as_mut() else {
             return Ok(());
         };
@@ -426,18 +475,18 @@ impl App {
         };
         let root = top.wl_surface();
         let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
-            render_elements_from_surface_tree(r, root, (0, 0), 1., 1., Kind::Unspecified);
+            render_elements_from_surface_tree(r, root, (0, 0), scale, 1., Kind::Unspecified);
         if elements.is_empty() {
             return Ok(());
         }
-        let (w, h) = self.size;
-        let mut image = r.create_buffer(Fourcc::Argb8888, self.size.into())?;
+        let (w, h) = dimensions;
+        let mut image = r.create_buffer(Fourcc::Argb8888, dimensions.into())?;
         {
             let mut fb = r.bind(&mut image)?;
-            let mut frame = r.render(&mut fb, self.size.into(), Transform::Normal)?;
-            let damage = [Rectangle::from_size(self.size.into())];
+            let mut frame = r.render(&mut fb, dimensions.into(), Transform::Normal)?;
+            let damage = [Rectangle::from_size(dimensions.into())];
             frame.clear(Color32F::new(0.1, 0.1, 0.1, 1.), &damage)?;
-            draw_render_elements(&mut frame, 1., &elements, &damage)?;
+            draw_render_elements(&mut frame, scale, &elements, &damage)?;
             let _ = frame.finish()?;
         }
         // Pixman owns this initialized ARGB image. The drawing borrow has ended;
@@ -469,8 +518,11 @@ impl App {
         if let Some(title) = title {
             host.top.set_title(title);
         }
+        if host.surface.version() >= 3 {
+            host.surface.set_buffer_scale(self.scale);
+        }
         host.surface.attach(Some(&buffer), 0, 0);
-        host.surface.damage(0, 0, w, h);
+        host.surface.damage(0, 0, self.size.0, self.size.1);
         host.surface.commit();
         host.sent += 1;
         host.busy += 1;
@@ -608,6 +660,7 @@ fn main() -> ResultAny<()> {
         data_device_state: DataDeviceState::new::<App>(&dh),
         shm_state: ShmState::new::<App>(&dh, vec![]),
         host: None,
+        scale: 1,
         dirty: true,
         size: (1120, 760),
         frames: 0,
@@ -675,10 +728,12 @@ fn main() -> ResultAny<()> {
                 };
                 let _ = write!(
                     c,
-                    "{view} windows={} commits={} size={:?}",
+                    "{view} windows={} commits={} size={:?} scale={} pixels={:?}",
                     a.xdg_shell_state.toplevel_surfaces().len(),
                     a.frames,
-                    a.size
+                    a.size,
+                    a.scale,
+                    a.pixel_size()
                 );
             }
         }
@@ -696,6 +751,24 @@ fn main() -> ResultAny<()> {
                     }
                 }
                 q.dispatch_pending(&mut a)?;
+                let host = a.host.as_ref().unwrap();
+                // Reuse the last density on reattach until the host replies.
+                let scale = buffer_scale(host.preferred.unwrap_or(a.scale as u32 * 120), a.size);
+                if scale != a.scale {
+                    a.scale = scale;
+                    let scaled = Mode {
+                        size: (mode.size.w * scale, mode.size.h * scale).into(),
+                        ..mode
+                    };
+                    output.change_current_state(
+                        Some(scaled),
+                        None,
+                        Some(smithay::output::Scale::Integer(scale)),
+                        None,
+                    );
+                    output.set_preferred(scaled);
+                    a.dirty = true;
+                }
                 a.paint(&mut renderer, &q.handle())?;
                 tolerate_block(q.flush())?;
                 Ok(())
