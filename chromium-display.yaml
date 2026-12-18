@@ -131,7 +131,7 @@ capabilities:
       # registration goes to each agent's user-level config instead of the
       # workspace.
       install:
-        - command: ["/opt/sbx-chromium/bin/sbx-display-mode", "${{ kit.args.detachableDisplay }}"]
+        - command: ["/opt/sbx-chromium/bin/sbx-display-mode", "detachable=${{ kit.args.detachableDisplay }}"]
           user: agent
           description: Select the Chromium display mode
         - command: ["/opt/sbx-chromium/bin/sbx-browser-register"]

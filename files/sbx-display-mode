@@ -2,7 +2,7 @@
 set -eu
 dir="$HOME/.config/sbx-chromium"
 case "$1" in
-  true) mkdir -p "$dir"; touch "$dir/detachable" ;;
-  false) rm -f "$dir/detachable" ;;
+  detachable=true) mkdir -p "$dir"; touch "$dir/detachable" ;;
+  detachable=false) rm -f "$dir/detachable" ;;
   *) exit 2 ;;
 esac
