@@ -149,6 +149,8 @@ struct App {
 
     seat: Seat<Self>,
     host: Option<Host>,
+    keyboard_active: bool,
+    front: Option<WlSurface>,
     scale: i32,
     dirty: bool,
     size: (i32, i32),
@@ -424,7 +426,33 @@ handler!(seat::WlSeat, seat::Event, |a, o, e, q| {
     }
 });
 impl App {
+    // SBX sees a single window. An OAuth window is a new guest toplevel
+    // without an outer keyboard leave/enter or even a pointer motion.
+    fn sync_front(&mut self) {
+        let next = self
+            .xdg_shell_state
+            .toplevel_surfaces()
+            .last()
+            .map(|top| top.wl_surface().clone());
+        if self.front == next {
+            return;
+        }
+        self.front = next;
+        self.dirty = true;
+        if self.keyboard_active {
+            self.seat.get_keyboard().unwrap().set_focus(
+                self,
+                self.front.clone(),
+                SERIAL.next_serial(),
+            );
+        }
+        if self.host.is_some() {
+            self.motion(self.pos.0, self.pos.1, 0);
+        }
+    }
+
     fn focus(&mut self, active: bool) {
+        self.keyboard_active = active;
         self.clipboard_focus(active);
         let k = self.seat.get_keyboard().unwrap();
         if !active {
@@ -439,22 +467,13 @@ impl App {
                 );
             }
         }
-        let focus = self
-            .xdg_shell_state
-            .toplevel_surfaces()
-            .last()
-            .filter(|_| active)
-            .map(|t| t.wl_surface().clone());
+        let focus = self.front.clone().filter(|_| active);
         k.set_focus(self, focus, SERIAL.next_serial());
     }
     fn motion(&mut self, x: f64, y: f64, time: u32) {
         self.pos = (x, y);
         let pointer = self.seat.get_pointer().unwrap();
-        let focus = self
-            .xdg_shell_state
-            .toplevel_surfaces()
-            .last()
-            .map(|t| (t.wl_surface().clone(), (0., 0.).into()));
+        let focus = self.front.clone().map(|s| (s, (0., 0.).into()));
         pointer.motion(
             self,
             focus,
@@ -478,10 +497,9 @@ impl App {
         if !host.configured || !self.dirty || host.busy >= 2 {
             return Ok(());
         }
-        let Some(top) = self.xdg_shell_state.toplevel_surfaces().last() else {
+        let Some(root) = self.front.as_ref() else {
             return Ok(());
         };
-        let root = top.wl_surface();
         let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
             render_elements_from_surface_tree(r, root, (0, 0), scale, 1., Kind::Unspecified);
         if elements.is_empty() {
@@ -676,6 +694,8 @@ fn main() -> ResultAny<()> {
         data_device_state: DataDeviceState::new::<App>(&dh),
         shm_state: ShmState::new::<App>(&dh, vec![]),
         host: None,
+        keyboard_active: false,
+        front: None,
         scale: 1,
         dirty: true,
         size: (1120, 760),
@@ -713,6 +733,7 @@ fn main() -> ResultAny<()> {
                 .insert_client(stream, Arc::new(ClientState::default()))?;
         }
         display.dispatch_clients(&mut a)?;
+        a.sync_front();
         if let Ok((mut c, _)) = control.accept() {
             c.set_read_timeout(Some(Duration::from_millis(100)))?;
             let mut cmd = String::new();

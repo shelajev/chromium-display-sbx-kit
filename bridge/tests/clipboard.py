@@ -117,6 +117,26 @@ def transfer(requester, obj, op, provider, source, event, payload):
     os.close(read)
 
 
+def check_window_focus(guest):
+    # A second Chromium toplevel shares the same outer host window. No
+    # extra host keyboard enter event accompanies its opening or closing.
+    guest.send(5, 1, words(13))
+    guest.until(13, 0)
+    os.close(guest.fds.pop(0))  # keymap
+    assert word(guest.until(13, 1), 4) == 9
+    guest.send(4, 0, words(14))
+    guest.send(7, 2, words(15, 14))
+    guest.send(15, 1, words(16))
+    guest.send(14, 6)
+    guest.send(15, 4, guest.until(15, 0))
+    assert word(guest.until(13, 1), 4) == 14
+    guest.send(16, 0)
+    guest.send(15, 0)
+    guest.send(14, 0)
+    assert word(guest.until(13, 1), 4) == 9
+    print("Keyboard focus followed the second window and returned to the first")
+
+
 def check(server, path, control):
     guest = guest_connection(path)
     show = subprocess.Popen([sys.argv[1], "show"])
@@ -133,11 +153,12 @@ def check(server, path, control):
         incoming = word(guest.until(8, 5))
     transfer(guest, incoming, 1, host, offer, 1, "paste ✓".encode())
     print("Paste passed")
+    guest.send(6, 0, words(12))
+    check_window_focus(guest)
     host.send(keyboard, 3, words(21, 100, 46, 1))
     host.send(keyboard, 3, words(22, 110, 46, 0))
     host.send(ids["xdg_wm_base"], 0, words(30))
     assert host.until(ids["xdg_wm_base"], 3) == words(30)
-    guest.send(6, 0, words(12))
     guest.send(12, 0, string("text/html"))
     guest.send(12, 0, string("text/plain;charset=utf-8"))
     guest.send(8, 1, words(12, 20))
