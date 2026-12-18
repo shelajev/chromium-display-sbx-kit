@@ -117,7 +117,7 @@ def transfer(requester, obj, op, provider, source, event, payload):
     os.close(read)
 
 
-def check_window_focus(guest):
+def check_window_focus(guest, host, keyboard):
     # A second Chromium toplevel shares the same outer host window. No
     # extra host keyboard enter event accompanies its opening or closing.
     guest.send(5, 1, words(13))
@@ -130,6 +130,10 @@ def check_window_focus(guest):
     guest.send(14, 6)
     guest.send(15, 4, guest.until(15, 0))
     assert word(guest.until(13, 1), 4) == 14
+    # Synthetic protocol events only, with no browser or host session.
+    for state in (1, 0):
+        host.send(keyboard, 3, words(18 + state, 90, 30, state))
+        assert guest.until(13, 3)[8:] == words(30, state)
     guest.send(16, 0)
     guest.send(15, 0)
     guest.send(14, 0)
@@ -154,7 +158,7 @@ def check(server, path, control):
     transfer(guest, incoming, 1, host, offer, 1, "paste ✓".encode())
     print("Paste passed")
     guest.send(6, 0, words(12))
-    check_window_focus(guest)
+    check_window_focus(guest, host, keyboard)
     host.send(keyboard, 3, words(21, 100, 46, 1))
     host.send(keyboard, 3, words(22, 110, 46, 0))
     host.send(ids["xdg_wm_base"], 0, words(30))
