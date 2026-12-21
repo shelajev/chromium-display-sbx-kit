@@ -1,6 +1,8 @@
 ## Chromium
 
-First run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
+For website tasks, first run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
+
+In `agent` and `advanced`, use the shared Chromium session first for live pages unless the user requests another method. Start with `chrome-devtools` MCP's `list_pages`. Reuse the relevant tab or open the requested site in a new tab. This preserves the user's sign-in and current view. Avoid starting with curl, search results or cached copies. If you cannot reach the live page, explain the blocker and clearly label any alternative source.
 
 - `off` permits window management. When asked to open Chromium, run `sbx-chrome start` without a URL. On an SBX Wayland display, use `sbx-chrome show`, `sbx-chrome hide` and `sbx-chrome display-status` to manage the window. Hiding keeps the session alive. Use `sbx-chrome status` to check the process. Never switch modes or restart to change visibility. Leave navigation and all page interaction to the person. Do not inspect tabs, profiles or page content, use other browser launchers, register MCP or enable debugging. Work from text the person supplies. Skip the browser tool instructions below.
 - `agent` shares a regular Chromium window when Display is enabled. Without Display, MCP starts Chromium headless on demand.

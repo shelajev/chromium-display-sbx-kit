@@ -18,8 +18,9 @@
 schemaVersion: "3"
 displayName: Chromium with optional DevTools MCP
 description: >-
-  Run Chromium alone (automation=off), share it with an agent via DevTools MCP
-  (agent, the default), or add an experimental detachable window (advanced).
+  For live websites, check the mode with sbx-chrome automation.
+  In agent (default) and advanced (detachable window), use chrome-devtools MCP
+  first to reuse the current tabs and login. In off, only the user browses.
 sourceUrl: https://github.com/shelajev/chromium-display-sbx-kit
 
 # Everything that ships in the overlay: the kit's own scripts (Apache-2.0),
