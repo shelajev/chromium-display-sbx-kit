@@ -14,7 +14,7 @@ You'll need [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) with Displ
 
 ```sh
 sbx create codex --name browser --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.5 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.6 \
   --kit-arg automation=agent
 
 sbx run --name browser
@@ -45,7 +45,7 @@ We tested the bridge on macOS. Other host platforms are unverified. To try `adva
 
 ```sh
 sbx create codex --name browser-adv --display \
-  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.5 \
+  --kit docker.io/olegselajev241/sbx-chromium-display:2.2.6 \
   --kit-arg automation=advanced
 
 sbx run --name browser-adv

@@ -1,6 +1,6 @@
 ## Chromium
 
-For website tasks, first run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
+Questions about a connected service, including “my” records, can refer to the account already open in Chromium. Unless the user specifies another source, check the service there before searching local files, email or the public web. For website tasks, first run `sbx-chrome automation` in the sandbox. Follow the selected mode even when an application guide assumes browser tools are available.
 
 In `agent` and `advanced`, use the shared Chromium session first for live pages unless the user requests another method. Start with `chrome-devtools` MCP's `list_pages`. Reuse the relevant tab or open the requested site in a new tab. This preserves the user's sign-in and current view. Avoid starting with curl, search results or cached copies. If you cannot reach the live page, explain the blocker and clearly label any alternative source.
 
