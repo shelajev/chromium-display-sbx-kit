@@ -53,7 +53,7 @@ sbx run --name browser-adv
 
 Ask Codex to show the browser or run `sbx exec browser-adv sbx-chrome show` in a second terminal. Type a few words in the address bar. Press the red close button on the outer Mac window, then show the browser again the same way. Your text should still be there.
 
-Closing the outer window leaves Chromium running in the sandbox. In `advanced`, the agent can continue to use its browser tools. Closing a tab inside Chromium still closes that tab.
+Closing the outer window leaves Chromium running in the sandbox. In `advanced`, the agent can continue to use its browser tools. The **X inside Chromium** closes the browser window itself. When you close the last browser window, its host window disappears too. To start a new window in Advanced mode, run `sbx exec browser-adv sbx-chrome start` and then `sbx exec browser-adv sbx-chrome show`.
 
 Ask Codex to hide the window and continue the current task or run `sbx exec browser-adv sbx-chrome hide`. Check the window with `sbx exec browser-adv sbx-chrome display-status`. A visible window reports `attached` and a dismissed one reports `hidden`. Stopping the sandbox ends the live session.
 

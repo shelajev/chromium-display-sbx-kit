@@ -63,21 +63,52 @@ impl XdgShellHandler for App {
         surface.send_configure();
     }
 
-    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        self.place_popup(&surface, positioner);
+        let _ = self.popups.track_popup(PopupKind::Xdg(surface.clone()));
         let _ = surface.send_configure();
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        // Handle popup grab here
+    fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let popup = PopupKind::Xdg(surface.clone());
+        let Ok(root) = find_popup_root_surface(&popup) else {
+            return;
+        };
+        if self.front.as_ref() != Some(&root)
+            || Seat::<Self>::from_resource(&seat).as_ref() != Some(&self.seat)
+        {
+            surface.send_popup_done();
+            return;
+        }
+        if let Ok(grab) = self
+            .popups
+            .grab_popup::<Self>(root, popup, &self.seat, serial)
+        {
+            let keyboard = self.seat.get_keyboard().unwrap();
+            keyboard.set_focus(self, grab.current_grab(), serial);
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+            self.seat.get_pointer().unwrap().set_grab(
+                self,
+                PopupPointerGrab::new(&grab),
+                serial,
+                Focus::Keep,
+            );
+            self.popup_grab = Some(grab);
+        }
+    }
+
+    fn popup_destroyed(&mut self, _: PopupSurface) {
+        self.dirty = true;
     }
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
-        _token: u32,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
     ) {
-        // Handle popup reposition here
+        self.place_popup(&surface, positioner);
+        surface.send_repositioned(token);
     }
 }
 
@@ -103,6 +134,7 @@ impl CompositorHandler for App {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        self.popups.commit(surface);
         self.dirty = true;
         self.frames += 1;
     }
@@ -143,6 +175,8 @@ struct App {
     dh: wayland_server::DisplayHandle,
     compositor_state: CompositorState,
     xdg_shell_state: XdgShellState,
+    popups: PopupManager,
+    popup_grab: Option<smithay::desktop::PopupGrab<Self>>,
     shm_state: ShmState,
     seat_state: SeatState<Self>,
     data_device_state: DataDeviceState,
@@ -206,10 +240,15 @@ use smithay::{
         input::{Axis, AxisSource, ButtonState, KeyState},
         renderer::{pixman::PixmanRenderer, Bind, Offscreen},
     },
-    desktop::{utils::under_from_surface_tree, WindowSurfaceType},
-    input::pointer::{AxisFrame, ButtonEvent, MotionEvent},
+    desktop::{
+        find_popup_root_surface, get_popup_toplevel_coords, utils::under_from_surface_tree,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, WindowSurfaceType,
+    },
+    input::pointer::{AxisFrame, ButtonEvent, Focus, MotionEvent},
     output::{Mode, Output, PhysicalProperties, Subpixel},
     utils::SERIAL_COUNTER as SERIAL,
+    utils::{Logical, Point},
+    wayland::shell::xdg::SurfaceCachedState,
     wayland::{compositor::with_states, output::OutputHandler, shell::xdg::XdgToplevelSurfaceData},
 };
 use std::{
@@ -426,7 +465,44 @@ handler!(seat::WlSeat, seat::Event, |a, o, e, q| {
         }
     }
 });
+fn geometry_origin(root: &WlSurface) -> Point<i32, Logical> {
+    with_states(root, |s| {
+        s.cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .unwrap_or_default()
+            .loc
+    })
+}
+
+// XDG popup positions are relative to window geometry, which excludes shadows.
+// Use one front-to-back stack for both painting and pointer focus.
+fn layers(root: &WlSurface) -> impl Iterator<Item = (WlSurface, Point<i32, Logical>)> {
+    let origin = geometry_origin(root);
+    PopupManager::popups_for_surface(root)
+        .map(move |(popup, loc)| {
+            (
+                popup.wl_surface().clone(),
+                origin + loc - popup.geometry().loc,
+            )
+        })
+        .chain(std::iter::once((root.clone(), (0, 0).into())))
+}
+
 impl App {
+    fn place_popup(&self, surface: &PopupSurface, positioner: PositionerState) {
+        let popup = PopupKind::Xdg(surface.clone());
+        let Ok(root) = find_popup_root_surface(&popup) else {
+            return;
+        };
+        let parent = geometry_origin(&root) + get_popup_toplevel_coords(&popup);
+        let bounds = Rectangle::new((-parent.x, -parent.y).into(), self.size.into());
+        surface.with_pending_state(|state| {
+            state.positioner = positioner;
+            state.geometry = positioner.get_unconstrained_geometry(bounds);
+        });
+    }
     // SBX sees a single window. An OAuth window is a new guest toplevel
     // without an outer keyboard leave/enter or even a pointer motion.
     fn sync_front(&mut self) {
@@ -437,6 +513,14 @@ impl App {
             .map(|top| top.wl_surface().clone());
         if self.front == next {
             return;
+        }
+        self.dismiss_menu();
+        // The last guest window closed. Drop its host mirror as well, or the
+        // compositor will keep displaying a stale, unresponsive frame.
+        if next.is_none() {
+            if let Some(host) = &mut self.host {
+                host.close = true;
+            }
         }
         self.front = next;
         self.dirty = true;
@@ -452,11 +536,21 @@ impl App {
         }
     }
 
+    fn dismiss_menu(&mut self) {
+        if let Some(mut grab) = self.popup_grab.take() {
+            if !grab.has_ended() {
+                grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+                self.dirty = true;
+            }
+        }
+    }
+
     fn focus(&mut self, active: bool) {
         self.keyboard_active = active;
         self.clipboard_focus(active);
         let k = self.seat.get_keyboard().unwrap();
         if !active {
+            self.dismiss_menu();
             for key in k.pressed_keys() {
                 k.input::<(), _>(
                     self,
@@ -477,13 +571,16 @@ impl App {
         // Hit-test the same tree we paint. Host events are already in logical
         // coordinates, including on Retina. Smithay subtracts the target origin.
         let focus = self.front.as_ref().and_then(|root| {
-            under_from_surface_tree(
-                root,
-                (x, y).into(),
-                (0, 0),
-                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
-            )
-            .map(|(surface, origin)| (surface, origin.to_f64()))
+            layers(root)
+                .find_map(|(surface, origin)| {
+                    under_from_surface_tree(
+                        &surface,
+                        (x, y).into(),
+                        origin,
+                        WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+                    )
+                })
+                .map(|(surface, origin)| (surface, origin.to_f64()))
         });
         pointer.motion(
             self,
@@ -511,8 +608,18 @@ impl App {
         let Some(root) = self.front.as_ref() else {
             return Ok(());
         };
-        let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
-            render_elements_from_surface_tree(r, root, (0, 0), scale, 1., Kind::Unspecified);
+        let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = layers(root)
+            .flat_map(|(surface, origin)| {
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<PixmanRenderer>>(
+                    r,
+                    &surface,
+                    origin.to_physical(self.scale),
+                    scale,
+                    1.,
+                    Kind::Unspecified,
+                )
+            })
+            .collect();
         if elements.is_empty() {
             return Ok(());
         }
@@ -704,6 +811,8 @@ fn main() -> ResultAny<()> {
         seat_state: seats,
         compositor_state: CompositorState::new::<App>(&dh),
         xdg_shell_state: XdgShellState::new::<App>(&dh),
+        popups: PopupManager::default(),
+        popup_grab: None,
         data_device_state: DataDeviceState::new::<App>(&dh),
         shm_state: ShmState::new::<App>(&dh, vec![]),
         host: None,
@@ -746,12 +855,17 @@ fn main() -> ResultAny<()> {
                 .insert_client(stream, Arc::new(ClientState::default()))?;
         }
         display.dispatch_clients(&mut a)?;
+        a.popups.cleanup();
         a.sync_front();
         if let Ok((mut c, _)) = control.accept() {
             c.set_read_timeout(Some(Duration::from_millis(100)))?;
             let mut cmd = String::new();
             if (&mut c).take(16).read_to_string(&mut cmd).is_ok() {
                 match cmd.as_str() {
+                    "show" if a.front.is_none() => {
+                        let _ = write!(c, "error: no Chromium window. Run sbx-chrome start first.");
+                        continue;
+                    }
                     "show" if a.host.is_none() => match Host::open() {
                         Ok((host, q)) => {
                             a.host = Some(host);
@@ -839,6 +953,7 @@ fn main() -> ResultAny<()> {
             send_frames_surface_tree(top.wl_surface(), time);
         }
         for popup in a.xdg_shell_state.popup_surfaces() {
+            output.enter(popup.wl_surface());
             send_frames_surface_tree(popup.wl_surface(), time);
         }
         display.flush_clients()?;

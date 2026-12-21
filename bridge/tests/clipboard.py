@@ -95,6 +95,8 @@ def accept_bridge(server):
                 host.send(ids[name], 0, words(2))
         elif obj == ids.get("wl_compositor"):
             surface = word(data)
+        elif obj == ids.get("xdg_wm_base") and op == 2:
+            ids["xdg_surface"] = word(data)
         elif obj == ids.get("wl_data_device_manager") and op == 1:
             device = word(data)
         elif obj == ids.get("wl_seat") and op == 1:
@@ -152,6 +154,8 @@ def check_bubble(guest, host, ids, surface):
     guest.send(5, 0, words(19))
     with tempfile.TemporaryFile() as backing:
         backing.truncate(65536)
+        backing.seek(48000)
+        backing.write(words(0xff1144cc) * 400)
         guest.send(17, 0, words(20, 65536), backing.fileno())
     guest.send(20, 0, words(21, 0, 100, 100, 400, 0))
     guest.send(9, 1, words(21, 0, 0))
@@ -189,7 +193,11 @@ def check_bubble(guest, host, ids, surface):
                 assert data[4:] == words(target, x*256, y*256)
                 break
         for state in (1, 0):
-            assert guest.until(19, 3)[8:] == words(272, state)
+            data = guest.until(19, 3)
+            assert data[8:] == words(272, state)
+            if state:
+                press = word(data)
+        return press
 
     click(31, 22, 5, 7)
     # An empty input region on the same visible surface lets clicks through.
@@ -198,8 +206,67 @@ def check_bubble(guest, host, ids, surface):
     guest.send(22, 6)
     guest.send(9, 6)
     sync(14)
-    click(33, 9, 45, 37)
+    press = click(33, 9, 45, 37)
     print("Child surface click, local coordinates and input region passed")
+
+    # A separate xdg_popup with a two-pixel shadow. Its window geometry
+    # starts at (40,30), so the surface itself starts at (38,28).
+    guest.send(7, 1, words(26))
+    guest.send(26, 1, words(16, 16))
+    guest.send(26, 2, words(39, 29, 2, 2))
+    guest.send(26, 4, words(8))  # bottom right
+    guest.send(4, 0, words(27))
+    guest.send(7, 2, words(28, 27))
+    guest.send(28, 2, words(29, 10, 26))
+    guest.send(29, 1, words(5, press))
+    guest.send(27, 6)
+    assert guest.until(29, 0) == words(40, 30, 16, 16)
+    guest.send(28, 4, guest.until(28, 0))
+    guest.send(28, 3, words(2, 2, 16, 16))
+    guest.send(20, 0, words(30, 48000, 20, 20, 80, 0))
+    guest.send(27, 1, words(30, 0, 0))
+    guest.send(27, 6)
+    sync(14)
+    submenu_press = click(35, 27, 7, 9)
+
+    # Ask for the first composited buffer only after the popup has mapped.
+    host.send(ids["xdg_surface"], 0, words(42))
+    host.until(ids["wl_shm"], 0)
+    fd = host.fds.pop()
+    assert os.pread(fd, 4, (37 * 1120 + 45) * 4) == words(0xff1144cc)
+    os.close(fd)
+
+    # A nested menu uses the parent's geometry, independent of its shadow.
+    guest.send(26, 2, words(1, 2, 2, 2))
+    guest.send(4, 0, words(31))
+    guest.send(7, 2, words(32, 31))
+    guest.send(32, 2, words(33, 28, 26))
+    guest.send(33, 1, words(5, submenu_press))
+    guest.send(31, 6)
+    assert guest.until(33, 0) == words(2, 3, 16, 16)
+    guest.send(32, 4, guest.until(32, 0))
+    guest.send(20, 0, words(34, 52000, 16, 16, 64, 0))
+    guest.send(31, 1, words(34, 0, 0))
+    guest.send(31, 6)
+    sync(14)
+    click(36, 31, 3, 4)
+    guest.send(33, 0)
+    guest.send(32, 0)
+    guest.send(31, 0)
+    guest.send(26, 2, words(59, 49, 2, 2))
+    guest.send(29, 2, words(26, 47))
+    assert guest.until(29, 2) == words(47)
+    assert guest.until(29, 0) == words(60, 50, 16, 16)
+    guest.send(28, 4, guest.until(28, 0))
+    guest.send(27, 6)
+    sync(14)
+    click(37, 9, 45, 37)
+    host.send(ids["keyboard"], 2, words(48, surface))
+    guest.until(29, 1)  # popup_done
+    guest.send(29, 0)
+    guest.send(28, 0)
+    guest.send(27, 0)
+    print("Popup compositing, shadow offset, input and reposition passed")
 
 
 def check(server, path, control):
@@ -252,10 +319,27 @@ def check(server, path, control):
     assert os.read(read, 1) == b""
     os.close(read)
     print("Stale offer denied after focus loss")
+    host.send(keyboard, 1, words(24, surface, 0))
+    ids["keyboard"] = keyboard
     check_bubble(guest, host, ids, surface)
     control("hide")
+    assert "hidden windows=1" in control("status")
+    show = subprocess.Popen([sys.argv[1], "show"])
+    host, *_ = accept_bridge(server)
+    assert show.wait(timeout=3) == 0
+    assert "attached" in control("status")
+    print("Detach and reattach passed")
+    guest.send(11, 0)
+    guest.send(10, 0)
+    guest.send(9, 0)
+    guest.send(1, 0, words(14))
+    guest.until(14, 0)
+    for _ in range(20):
+        if "hidden" in control("status"):
+            break
+        time.sleep(.02)
     assert "hidden" in control("status")
-    print("Detach passed")
+    print("Closing the last guest window detached the host")
 
 
 with tempfile.TemporaryDirectory() as runtime:

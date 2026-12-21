@@ -33,6 +33,12 @@ if [ "$automation" = off ]; then
   esac
 fi
 present() {
+  # Chromium may still be mapping its first window when startup returns.
+  i=0
+  while [ "$i" -lt 50 ]; do
+    state=$("$bridge" status)
+    case "$state" in *" windows=0 "*) sleep .1; i=$((i+1)) ;; *) break ;; esac
+  done
   "$bridge" show >/dev/null
   i=0
   while [ "$i" -lt 50 ]; do
