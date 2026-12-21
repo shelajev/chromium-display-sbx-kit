@@ -498,9 +498,37 @@ impl App {
         };
         let parent = geometry_origin(&root) + get_popup_toplevel_coords(&popup);
         let bounds = Rectangle::new((-parent.x, -parent.y).into(), self.size.into());
+        let mut geo = positioner.get_unconstrained_geometry(bounds);
+        // The entire guest desktop is one host surface. Even if the client
+        // requests no adjustments, never strand a menu outside that surface.
+        let left = bounds.loc.x;
+        let right = left + bounds.size.w;
+        let top = bounds.loc.y;
+        let bottom = top + bounds.size.h;
+        if let Some(menu) = surface.get_parent_surface().filter(|p| p != &root) {
+            // Sliding a submenu on top of its parent can obscure the row
+            // that keeps it open. Prefer the other side if it fits.
+            let width = with_states(&menu, |s| {
+                s.cached_state
+                    .get::<SurfaceCachedState>()
+                    .current()
+                    .geometry
+                    .map(|r| r.size.w)
+            });
+            let requested = positioner.get_geometry();
+            if requested.loc.x > right - requested.size.w && -geo.size.w >= left {
+                geo.loc.x = -geo.size.w;
+            } else if requested.loc.x < left {
+                if let Some(w) = width.filter(|w| *w <= right - geo.size.w) {
+                    geo.loc.x = w;
+                }
+            }
+        }
+        geo.loc.x = geo.loc.x.min(right - geo.size.w).max(left);
+        geo.loc.y = geo.loc.y.min(bottom - geo.size.h).max(top);
         surface.with_pending_state(|state| {
             state.positioner = positioner;
-            state.geometry = positioner.get_unconstrained_geometry(bounds);
+            state.geometry = geo;
         });
     }
     // SBX sees a single window. An OAuth window is a new guest toplevel
